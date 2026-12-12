@@ -330,10 +330,11 @@ MIT License. See [LICENSE](LICENSE) for details.
 *If this tool saved you from a $47 infinite loop, consider giving it a ⭐*
 
 </div>
+
 ---
 
-## Live Resources & Infinity Tech Stack Ecosystem
+## Infinity Tech Stack Ecosystem
 
-- **AI Agents Academy (Free Interactive Course & CLI Labs):** [https://infinitytechstack.uk/agents-academy](https://infinitytechstack.uk/agents-academy)
+- **Open-Source Systems Catalog:** [https://infinitytechstack.uk/#open-source](https://infinitytechstack.uk/#open-source)
+- **Companion Course (AI Agents Academy, Free):** [https://infinitytechstack.uk/agents-academy](https://infinitytechstack.uk/agents-academy)
 - **Companion Agent Tooling:** [PulseBridge IDE Companion](https://infinitytechstack.uk/pulsebridge) · [CostForge LLM FinOps](https://infinitytechstack.uk/api-calculator) · [MCP Academy](https://infinitytechstack.uk/mcp)
-- **Full Systems Portfolio:** [https://infinitytechstack.uk/consulting](https://infinitytechstack.uk/consulting)
