@@ -333,8 +333,8 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 ---
 
-## Infinity Tech Stack Ecosystem
+## Interactive Live Showcase & Infinity Tech Stack Ecosystem
 
-- **Open-Source Systems Catalog:** [https://infinitytechstack.uk/#open-source](https://infinitytechstack.uk/#open-source)
-- **Companion Course (AI Agents Academy, Free):** [https://infinitytechstack.uk/agents-academy](https://infinitytechstack.uk/agents-academy)
-- **Companion Agent Tooling:** [PulseBridge IDE Companion](https://infinitytechstack.uk/pulsebridge) · [CostForge LLM FinOps](https://infinitytechstack.uk/api-calculator) · [MCP Academy](https://infinitytechstack.uk/mcp)
+- **AgentLens Interactive Live Showcase & Time-Travel Replay Simulator:** [https://infinitytechstack.uk/agentlens](https://infinitytechstack.uk/agentlens)
+- **Companion MCP Gateway & Bridge:** [MCPlex Gateway](https://infinitytechstack.uk/mcplex) · [PulseBridge IDE Companion](https://infinitytechstack.uk/pulsebridge) · [CostForge LLM FinOps](https://infinitytechstack.uk/api-calculator)
+- **Free Companion Courses:** [AI Agents Academy](https://infinitytechstack.uk/agents-academy) · [MCP Academy](https://infinitytechstack.uk/mcp)
