@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import type { TraceSession, TraceStep, Anomaly } from '@/lib/types';
+import type { TraceSession, TraceStep } from '@/lib/types';
 import { demoSessions } from '@/lib/demo-data';
 
 // ─── Step Type Config ───────────────────────────────────────────────────────
@@ -32,12 +32,10 @@ function formatTokens(tokens: number): string {
   return `${tokens}`;
 }
 
-function timeAgo(dateStr: string): string {
-  const seconds = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86400)}d ago`;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+
+function sanitizeHexColor(color?: string): string {
+  return color && HEX_COLOR_RE.test(color) ? color : '#8b5cf6';
 }
 
 function getStepPreview(step: TraceStep): string {
@@ -220,6 +218,7 @@ function TimelineStep({
   const config = STEP_TYPE_CONFIG[step.step_type] || { icon: '❓', label: 'Unknown' };
   const hasAnomaly = step.anomalies && step.anomalies.length > 0;
   const isCritical = step.anomalies?.some(a => a.severity === 'critical');
+  const safeAgentColor = sanitizeHexColor(step.agent_color);
 
   return (
     <div
@@ -227,30 +226,25 @@ function TimelineStep({
       onClick={onClick}
       style={{
         animationDelay: `${index * 60}ms`,
-        ['--agent-color' as string]: step.agent_color,
+        ['--agent-color' as string]: safeAgentColor,
       }}
       id={`step-${step.id}`}
     >
-      <style>{`
-        #step-${step.id}::before {
-          background: ${step.agent_color};
-        }
-      `}</style>
       <div className="step-header">
         <div className="step-header-left">
           <span
             className="step-agent-badge"
             style={{
-              color: step.agent_color,
-              background: `${step.agent_color}15`,
-              border: `1px solid ${step.agent_color}30`,
+              color: safeAgentColor,
+              background: `${safeAgentColor}15`,
+              border: `1px solid ${safeAgentColor}30`,
             }}
           >
             <span style={{
               width: 6,
               height: 6,
               borderRadius: '50%',
-              background: step.agent_color,
+              background: safeAgentColor,
               display: 'inline-block',
             }} />
             {step.agent_name}
@@ -283,7 +277,7 @@ function TimelineStep({
 // ─── Inspector Panel Component ──────────────────────────────────────────────
 type InspectorTab = 'details' | 'prompt' | 'response' | 'mcp' | 'anomalies';
 
-function InspectorPanel({ step, session }: { step: TraceStep | null; session: TraceSession | null }) {
+function InspectorPanel({ step }: { step: TraceStep | null }) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('details');
 
   if (!step) {
@@ -423,7 +417,13 @@ function InspectorDetails({ step }: { step: TraceStep }) {
         </div>
       </div>
 
-      {step.tokens && (
+      {step.tokens && (() => {
+        const total = step.tokens.total_tokens > 0 ? step.tokens.total_tokens : 0;
+        const inputPct = total > 0 ? Math.round((step.tokens.prompt_tokens / total) * 100) : 0;
+        const outputPct = total > 0 ? Math.round((step.tokens.completion_tokens / total) * 100) : 0;
+        const inputWidth = total > 0 ? (step.tokens.prompt_tokens / total) * 100 : 0;
+        const outputWidth = total > 0 ? (step.tokens.completion_tokens / total) * 100 : 0;
+        return (
         <div className="data-section animate-in" style={{ animationDelay: '100ms' }}>
           <div className="data-section-header">
             <span className="data-section-title">Token Usage</span>
@@ -447,26 +447,27 @@ function InspectorDetails({ step }: { step: TraceStep }) {
             <div className="token-bar">
               <div
                 className="token-bar-segment input"
-                style={{ width: `${(step.tokens.prompt_tokens / step.tokens.total_tokens) * 100}%` }}
+                style={{ width: `${inputWidth}%` }}
               />
               <div
                 className="token-bar-segment output"
-                style={{ width: `${(step.tokens.completion_tokens / step.tokens.total_tokens) * 100}%` }}
+                style={{ width: `${outputWidth}%` }}
               />
             </div>
             <div className="token-bar-labels">
               <span className="token-bar-label">
                 <span className="token-bar-label-dot" style={{ background: 'var(--accent-cyan)' }} />
-                Input ({Math.round((step.tokens.prompt_tokens / step.tokens.total_tokens) * 100)}%)
+                Input ({inputPct}%)
               </span>
               <span className="token-bar-label">
                 <span className="token-bar-label-dot" style={{ background: 'var(--accent-purple)' }} />
-                Output ({Math.round((step.tokens.completion_tokens / step.tokens.total_tokens) * 100)}%)
+                Output ({outputPct}%)
               </span>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {step.cost && step.cost.total_cost > 0 && (
         <div className="data-section animate-in" style={{ animationDelay: '200ms' }}>
@@ -659,7 +660,7 @@ function InspectorAnomalies({ step }: { step: TraceStep }) {
 
 // ─── Cost Dashboard Tab ─────────────────────────────────────────────────────
 function CostDashboard({ session }: { session: TraceSession }) {
-  const maxCost = Math.max(...session.agents.map(a => a.total_cost));
+  const maxCost = session.agents.length > 0 ? Math.max(0, ...session.agents.map(a => a.total_cost)) : 0;
 
   return (
     <div className="inspector-content">
@@ -694,7 +695,7 @@ function CostDashboard({ session }: { session: TraceSession }) {
         <div className="data-section-header">
           <span className="data-section-title">Cost by Agent</span>
         </div>
-        {session.agents.map((agent, i) => (
+        {session.agents.map((agent) => (
           <div key={agent.name} className="cost-agent-row">
             <span className="cost-agent-name" style={{ color: agent.color }}>
               <span style={{
@@ -1159,7 +1160,7 @@ function KeyboardShortcuts({ onClose }: { onClose: () => void }) {
 export default function AgentLensApp() {
   const [sessions, setSessions] = useState<TraceSession[]>(demoSessions);
   const [hasLiveSessions, setHasLiveSessions] = useState(false);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(demoSessions[0]?.id || null);
   const [activeStepId, setActiveStepId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackIndex, setPlaybackIndex] = useState(0);
@@ -1173,7 +1174,7 @@ export default function AgentLensApp() {
   const [liveStreamIndex, setLiveStreamIndex] = useState(0);
   const playIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const liveStreamRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Fetch live sessions on mount and subscribe to SSE stream
   useEffect(() => {
@@ -1216,7 +1217,7 @@ export default function AgentLensApp() {
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
 
-  const activeSession = sessions.find(s => s.id === activeSessionId) || null;
+  const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0] || null;
   const activeStep = activeSession?.steps.find(s => s.id === activeStepId) || null;
 
   // Filter logic
@@ -1242,13 +1243,6 @@ export default function AgentLensApp() {
 
   const filteredStepIds = useMemo(() => new Set(filteredSteps.map(s => s.id)), [filteredSteps]);
   const hasActiveFilters = !!(searchQuery || filterAgent || filterType || filterStatus);
-
-  // Auto-select first session
-  useEffect(() => {
-    if (sessions.length > 0 && !activeSessionId) {
-      setActiveSessionId(sessions[0].id);
-    }
-  }, [sessions, activeSessionId]);
 
   // Playback logic
   const stopPlayback = useCallback(() => {
@@ -1283,16 +1277,43 @@ export default function AgentLensApp() {
     }
   }, [isPlaying, startPlayback, stopPlayback]);
 
-  // Reset on session change
+  // Close export dropdown on outside click
   useEffect(() => {
+    if (!showExportMenu) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setShowExportMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [showExportMenu]);
+
+  // Clear intervals on unmount
+  useEffect(() => {
+    return () => {
+      if (playIntervalRef.current) clearInterval(playIntervalRef.current);
+      if (liveStreamRef.current) clearInterval(liveStreamRef.current);
+    };
+  }, []);
+
+  // Select session & reset transient UI state cleanly
+  const selectSession = useCallback((sessionId: string) => {
     stopPlayback();
+    if (liveStreamRef.current) {
+      clearInterval(liveStreamRef.current);
+      liveStreamRef.current = null;
+    }
+    setIsLiveStreaming(false);
+    setLiveStreamIndex(0);
+    setActiveSessionId(sessionId);
     setActiveStepId(null);
     setPlaybackIndex(0);
     setSearchQuery('');
     setFilterAgent('');
     setFilterType('');
     setFilterStatus('');
-  }, [activeSessionId, stopPlayback]);
+  }, [stopPlayback]);
 
   // Export functions
   const downloadBlob = useCallback((content: string, filename: string, mimeType: string) => {
@@ -1308,7 +1329,7 @@ export default function AgentLensApp() {
   const exportTraceJSON = useCallback(() => {
     if (!activeSession) return;
     const data = {
-      version: '1.3.0',
+      version: '1.4.0',
       exported_at: new Date().toISOString(),
       tool: 'AgentLens',
       session: {
@@ -1336,13 +1357,13 @@ export default function AgentLensApp() {
         resource: {
           attributes: [
             { key: 'service.name', value: { stringValue: 'agentlens' } },
-            { key: 'service.version', value: { stringValue: '1.3.0' } },
+            { key: 'service.version', value: { stringValue: '1.4.0' } },
             { key: 'agentlens.session.id', value: { stringValue: activeSession.id } },
             { key: 'agentlens.session.name', value: { stringValue: activeSession.name } },
           ],
         },
         scopeSpans: [{
-          scope: { name: 'agentlens.tracer', version: '1.3.0' },
+          scope: { name: 'agentlens.tracer', version: '1.4.0' },
           spans: activeSession.steps.map((step, i) => ({
             traceId: activeSession.id.replace(/-/g, '').padEnd(32, '0'),
             spanId: step.id.replace(/-/g, '').substring(0, 16),
@@ -1376,7 +1397,11 @@ export default function AgentLensApp() {
 
   // Live streaming simulation
   const startLiveStream = useCallback(() => {
-    if (!activeSession) return;
+    if (!activeSession || activeSession.steps.length === 0) return;
+    if (liveStreamRef.current) {
+      clearInterval(liveStreamRef.current);
+      liveStreamRef.current = null;
+    }
     setIsLiveStreaming(true);
     setLiveStreamIndex(0);
     setActiveStepId(null);
@@ -1384,7 +1409,10 @@ export default function AgentLensApp() {
 
     liveStreamRef.current = setInterval(() => {
       if (idx >= activeSession.steps.length) {
-        if (liveStreamRef.current) clearInterval(liveStreamRef.current);
+        if (liveStreamRef.current) {
+          clearInterval(liveStreamRef.current);
+          liveStreamRef.current = null;
+        }
         setIsLiveStreaming(false);
         return;
       }
@@ -1392,7 +1420,7 @@ export default function AgentLensApp() {
       setActiveStepId(activeSession.steps[idx].id);
       setPlaybackIndex(idx);
       idx++;
-    }, 800 + Math.random() * 600);
+    }, 900);
   }, [activeSession]);
 
   const stopLiveStream = useCallback(() => {
@@ -1454,14 +1482,15 @@ export default function AgentLensApp() {
       } else if (e.key === '?') {
         setShowShortcuts(v => !v);
       } else if (e.key === 'Escape') {
-        if (showCompare) setShowCompare(false);
+        if (showExportMenu) setShowExportMenu(false);
+        else if (showCompare) setShowCompare(false);
         else if (showShortcuts) setShowShortcuts(false);
       }
     };
 
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [activeSession, playbackIndex, togglePlayback, stopPlayback, exportTraceJSON, showCompare, showShortcuts]);
+  }, [activeSession, playbackIndex, togglePlayback, stopPlayback, exportTraceJSON, showExportMenu, showCompare, showShortcuts]);
 
   // Handle scrubber click
   const handleScrubberClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
@@ -1521,6 +1550,7 @@ export default function AgentLensApp() {
             {isLiveStreaming ? '⏹️ Stop Stream' : '📡 Live Stream'}
           </div>
           <div
+            ref={exportMenuRef}
             className="header-badge clickable"
             style={{ cursor: 'pointer', position: 'relative' }}
             onClick={() => setShowExportMenu(!showExportMenu)}
@@ -1573,8 +1603,8 @@ export default function AgentLensApp() {
           <SessionCard
             key={session.id}
             session={session}
-            active={session.id === activeSessionId}
-            onClick={() => setActiveSessionId(session.id)}
+            active={session.id === activeSession?.id}
+            onClick={() => selectSession(session.id)}
           />
         ))}
 
@@ -1669,7 +1699,7 @@ export default function AgentLensApp() {
             {/* Timeline */}
             <div className="timeline-container" id="timeline">
               <div className="timeline">
-                {activeSession.steps.map((step, i) => (
+                {(isLiveStreaming ? activeSession.steps.slice(0, liveStreamIndex) : activeSession.steps).map((step, i) => (
                   <TimelineStep
                     key={step.id}
                     step={step}
@@ -1755,7 +1785,7 @@ export default function AgentLensApp() {
 
       {/* ─── Right Panel: Inspector, Cost Dashboard, or Budget ─── */}
       {rightPanel === 'inspector' ? (
-        <InspectorPanel step={activeStep} session={activeSession} />
+        <InspectorPanel step={activeStep} />
       ) : rightPanel === 'cost' && activeSession ? (
         <div className="inspector">
           <div className="inspector-header">
@@ -1789,7 +1819,7 @@ export default function AgentLensApp() {
           />
         </div>
       ) : (
-        <InspectorPanel step={null} session={null} />
+        <InspectorPanel step={null} />
       )}
     </div>
   );

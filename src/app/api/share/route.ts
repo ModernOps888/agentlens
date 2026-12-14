@@ -5,32 +5,30 @@
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';
 import { demoSessions } from '@/lib/demo-data';
+import { authorizeMutation, readJsonBodyWithLimit } from '@/lib/api-auth';
+
+const MAX_SHARE_BYTES = 65_536; // 64 KiB
 
 export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { session_id } = body;
+  const authError = authorizeMutation(request);
+  if (authError) return authError;
 
-    if (!session_id) {
+  try {
+    const parsed = await readJsonBodyWithLimit<{ session_id?: unknown }>(request, MAX_SHARE_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const sessionId = typeof parsed.data.session_id === 'string' ? parsed.data.session_id.trim() : '';
+
+    if (!sessionId) {
       return NextResponse.json({ error: 'session_id required' }, { status: 400 });
     }
 
-    // Check live sessions
-    let token = traceStore.shareSession(session_id);
-
-    // Check demo sessions if not found in live
-    if (!token) {
-      const demoSession = demoSessions.find(s => s.id === session_id);
-      if (demoSession) {
-        token = Buffer.from(session_id).toString('base64url');
-      }
-    }
+    const demoFallback = demoSessions.find(s => s.id === sessionId);
+    const token = traceStore.shareSession(sessionId, demoFallback);
 
     if (!token) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    // In production, this would be a full URL with the deployment domain
     const shareUrl = `/shared/${token}`;
 
     return NextResponse.json({
@@ -53,14 +51,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'token required' }, { status: 400 });
   }
 
-  // Check live sessions
-  let session = traceStore.getSharedSession(token);
-
-  // Check demo sessions
-  if (!session) {
-    const sessionId = Buffer.from(token, 'base64url').toString();
-    session = demoSessions.find(s => s.id === sessionId);
-  }
+  const session = traceStore.getSharedSession(token);
 
   if (!session) {
     return NextResponse.json({ error: 'Shared session not found or expired' }, { status: 404 });

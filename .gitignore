@@ -10,8 +10,10 @@ coverage/
 .next/
 out/
 
-# production
+# build outputs
 build/
+sdk/node/dist/
+vscode-extension/out/
 
 # misc
 .DS_Store

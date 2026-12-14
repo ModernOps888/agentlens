@@ -18,9 +18,10 @@ Usage:
     client = lens.wrap_anthropic(Anthropic())
     response = client.messages.create(...)  # Automatically traced!
 
-    # Option 3: Wrap your Google Gemini client (automatic capture)
-    model = lens.wrap_google(genai.GenerativeModel("gemini-3.8-flash"))
-    response = model.generate_content(...)  # Automatically traced!
+    # Option 3: Wrap your Google Gemini client (google-genai SDK)
+    from google import genai
+    client = lens.wrap_google(genai.Client())
+    response = client.models.generate_content(model="gemini-4-carbon", contents="...")
 
     # Option 4: Wrap Ollama (automatic capture)
     ollama = lens.wrap_ollama()
@@ -29,7 +30,7 @@ Usage:
     # Option 5: Manual tracing (any provider)
     lens.trace_llm_call(
         agent_name="Researcher",
-        model="gpt-6-astra",
+        model="gpt-6.3-astra",
         prompt="Research this topic...",
         response="Here are the findings...",
         tokens={"prompt_tokens": 150, "completion_tokens": 200, "total_tokens": 350},
@@ -47,6 +48,7 @@ Usage:
     lens.end()
 """
 
+import os
 import time
 import uuid
 import json
@@ -87,6 +89,7 @@ class AgentLens:
         session_id: Optional[str] = None,
         auto_end: bool = True,
         tags: Optional[List[str]] = None,
+        api_key: Optional[str] = None,
     ):
         if requests is None:
             raise ImportError(
@@ -98,11 +101,18 @@ class AgentLens:
         self.session_name = session_name
         self.auto_end = auto_end
         self.tags = tags or []
+        self.api_key = api_key or os.environ.get("AGENTLENS_API_KEY")
         self._step_count = 0
 
         logger.info(f"AgentLens session started: {self.session_id}")
 
     # ─── Core Transport ──────────────────────────────────────────────────
+
+    def _headers(self) -> Dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
 
     def _send(self, data: dict, action: Optional[str] = None) -> dict:
         """Send data to the AgentLens ingest API (sync, fire-and-forget)."""
@@ -110,7 +120,7 @@ class AgentLens:
         if action:
             url += f"?action={action}"
         try:
-            resp = requests.post(url, json=data, timeout=5)
+            resp = requests.post(url, json=data, headers=self._headers(), timeout=5)
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
@@ -131,7 +141,10 @@ class AgentLens:
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.post(
-                    url, json=data, timeout=aiohttp.ClientTimeout(total=5)
+                    url,
+                    json=data,
+                    headers=self._headers(),
+                    timeout=aiohttp.ClientTimeout(total=5),
                 ) as resp:
                     return await resp.json()
         except Exception as e:
@@ -545,25 +558,71 @@ class AgentLens:
                 duration_ms=0,
             )
 
-    # ─── Google Gemini Client Wrapper ────────────────────────────────────
+    # ─── Google Gemini Client Wrapper (google-genai) ─────────────────────
 
-    def wrap_google(self, model: Any, agent_name: str = "Agent") -> Any:
+    def wrap_google(self, client_or_model: Any, agent_name: str = "Agent") -> Any:
         """
-        Wrap a Google GenerativeModel to trace all generate_content calls.
+        Wrap a Google Gemini client (`google-genai` Client) or model object
+        to automatically trace all generate_content calls.
 
-        Usage:
-            import google.generativeai as genai
-            genai.configure(api_key="...")
-            model = genai.GenerativeModel("gemini-3.8-flash")
-            model = lens.wrap_google(model, agent_name="GeminiAgent")
-            response = model.generate_content("Explain quantum computing")
+        Usage (google-genai SDK):
+            from google import genai
+            client = lens.wrap_google(genai.Client(), agent_name="GeminiAgent")
+            response = client.models.generate_content(
+                model="gemini-4-carbon",
+                contents="Explain quantum computing",
+            )
             # ^ Automatically traced!
 
-        Works with both sync and async generate_content.
+        Works with sync and async calls (`client.aio.models.generate_content`).
         """
         lens = self
-        original_generate = model.generate_content
 
+        # Modern google-genai SDK: genai.Client() exposes client.models.generate_content
+        if hasattr(client_or_model, "models") and hasattr(
+            client_or_model.models, "generate_content"
+        ):
+            original_generate = client_or_model.models.generate_content
+
+            def traced_client_generate(*args, **kwargs):
+                start = time.time()
+                try:
+                    response = original_generate(*args, **kwargs)
+                    duration_ms = int((time.time() - start) * 1000)
+                    lens._trace_google_response(
+                        response, args, kwargs, client_or_model, agent_name, duration_ms
+                    )
+                    return response
+                except Exception as e:
+                    lens.trace_error(agent_name=agent_name, error_message=str(e))
+                    raise
+
+            client_or_model.models.generate_content = traced_client_generate
+
+            if hasattr(client_or_model, "aio") and hasattr(
+                client_or_model.aio, "models"
+            ) and hasattr(client_or_model.aio.models, "generate_content"):
+                original_async_generate = client_or_model.aio.models.generate_content
+
+                async def traced_client_generate_async(*args, **kwargs):
+                    start = time.time()
+                    try:
+                        response = await original_async_generate(*args, **kwargs)
+                        duration_ms = int((time.time() - start) * 1000)
+                        lens._trace_google_response(
+                            response, args, kwargs, client_or_model, agent_name, duration_ms
+                        )
+                        return response
+                    except Exception as e:
+                        lens.trace_error(agent_name=agent_name, error_message=str(e))
+                        raise
+
+                client_or_model.aio.models.generate_content = traced_client_generate_async
+
+            return client_or_model
+
+        # Fallback for direct model objects exposing .generate_content(...)
+        original_generate = client_or_model.generate_content
         is_async = _is_coroutine_function(original_generate)
 
         if is_async:
@@ -573,14 +632,14 @@ class AgentLens:
                     response = await original_generate(*args, **kwargs)
                     duration_ms = int((time.time() - start) * 1000)
                     lens._trace_google_response(
-                        response, args, kwargs, model, agent_name, duration_ms
+                        response, args, kwargs, client_or_model, agent_name, duration_ms
                     )
                     return response
                 except Exception as e:
                     lens.trace_error(agent_name=agent_name, error_message=str(e))
                     raise
 
-            model.generate_content = traced_generate_async
+            client_or_model.generate_content = traced_generate_async
         else:
             def traced_generate(*args, **kwargs):
                 start = time.time()
@@ -588,30 +647,37 @@ class AgentLens:
                     response = original_generate(*args, **kwargs)
                     duration_ms = int((time.time() - start) * 1000)
                     lens._trace_google_response(
-                        response, args, kwargs, model, agent_name, duration_ms
+                        response, args, kwargs, client_or_model, agent_name, duration_ms
                     )
                     return response
                 except Exception as e:
                     lens.trace_error(agent_name=agent_name, error_message=str(e))
                     raise
 
-            model.generate_content = traced_generate
+            client_or_model.generate_content = traced_generate
 
-        return model
+        return client_or_model
 
     def _trace_google_response(
         self, response: Any, args: tuple, kwargs: dict,
         model: Any, agent_name: str, duration_ms: int
     ):
         """Extract trace data from a Google Gemini response."""
-        model_name = getattr(model, "model_name", "gemini-unknown")
+        model_name = str(
+            kwargs.get("model")
+            or getattr(model, "model_name", None)
+            or getattr(model, "model", None)
+            or "gemini-unknown"
+        )
         if model_name.startswith("models/"):
             model_name = model_name[7:]
 
-        # Extract prompt
+        # Extract prompt (supports google-genai `contents=` kwarg or positional arg)
         prompt = ""
-        if args:
+        content = kwargs.get("contents")
+        if content is None and args:
             content = args[0]
+        if content is not None:
             if isinstance(content, str):
                 prompt = content
             elif isinstance(content, list):
@@ -921,12 +987,14 @@ def _detect_provider(model: str) -> str:
     """Detect the LLM provider from a model name string."""
     model_lower = model.lower()
     if "/" in model_lower:
-        # Provider prefix format like "ollama/llama3", "anthropic/claude-sonnet-5-5", "openai/gpt-6-astra"
+        # Provider prefix format like "ollama/llama3", "anthropic/claude-sonnet-5-5", "openai/gpt-6.3-astra"
         return model_lower.split("/")[0]
     if (
         "gpt" in model_lower
         or "astra" in model_lower
         or "sol-6" in model_lower
+        or "terra" in model_lower
+        or "luna" in model_lower
         or "o1" in model_lower
         or "o3" in model_lower
     ):
@@ -936,15 +1004,23 @@ def _detect_provider(model: str) -> str:
         or "opus-5" in model_lower
         or "sonnet-5" in model_lower
         or "haiku-5" in model_lower
+        or "mythos" in model_lower
+        or "fable" in model_lower
     ):
         return "anthropic"
-    if "gemini" in model_lower or "argon" in model_lower:
+    if (
+        "gemini" in model_lower
+        or "carbon" in model_lower
+        or "neon" in model_lower
+        or "hydrogen" in model_lower
+        or "argon" in model_lower
+    ):
         return "google"
     if "deepseek" in model_lower:
         return "deepseek"
     if "grok" in model_lower:
         return "xai"
-    if "muse-spark" in model_lower:
+    if "llama-4" in model_lower or "llama4" in model_lower or "muse-spark" in model_lower:
         return "meta"
     if "llama" in model_lower or "mistral" in model_lower or "qwen" in model_lower:
         return "ollama"

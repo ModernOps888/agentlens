@@ -2,7 +2,7 @@
 // A realistic multi-agent workflow: "Research & Write Blog Post"
 // Agents: Orchestrator → Researcher → Writer → Editor → Publisher
 
-import { TraceSession, TraceStep, Anomaly } from './types';
+import type { TraceSession, TraceStep } from './types';
 
 const AGENT_COLORS: Record<string, string> = {
   'Orchestrator': '#8b5cf6',  // purple
@@ -13,13 +13,15 @@ const AGENT_COLORS: Record<string, string> = {
   'CodeAgent': '#3b82f6',     // blue
 };
 
+const DEMO_BASE_TIMESTAMP_MS = Date.parse('2026-12-14T12:00:00.000Z');
+
 function makeStep(overrides: Partial<TraceStep> & { id: string; step_index: number; agent_name: string; step_type: TraceStep['step_type'] }): TraceStep {
   return {
     session_id: 'demo-session-001',
     agent_color: AGENT_COLORS[overrides.agent_name] || '#888',
     status: 'success',
-    timestamp: new Date(Date.now() - (30 - overrides.step_index) * 4200).toISOString(),
-    duration_ms: 800 + Math.random() * 2000,
+    timestamp: new Date(DEMO_BASE_TIMESTAMP_MS - (30 - overrides.step_index) * 4200).toISOString(),
+    duration_ms: 800 + ((overrides.step_index * 373) % 1500),
     ...overrides,
   } as TraceStep;
 }
@@ -147,12 +149,12 @@ const demoSteps: TraceStep[] = [
     agent_name: 'Writer',
     step_type: 'llm_call',
     provider: 'openai',
-    model: 'gpt-6-astra',
+    model: 'gpt-6.3-astra',
     system_prompt: 'You are a viral LinkedIn content writer. Write engaging, scannable posts that drive comments and shares. Use the hook-value-CTA framework.',
     prompt: 'Write a LinkedIn blog post based on this research brief. Target audience: AI developers and engineering leaders. Make it go viral.\n\n[Research Brief attached]',
     response: '🔌 Remember when you needed 7 different cables for your devices?\n\nThat was AI integration 18 months ago.\n\nEvery model needed its own custom connector to every tool. OpenAI → GitHub? Custom code. Claude → Slack? Another integration. Gemini → your database? Start from scratch.\n\nN models × M tools = engineering nightmare.\n\nThen MCP changed everything.\n\nThe Model Context Protocol is the USB-C moment for AI. One standard. Universal compatibility. And the numbers are staggering:\n\n📊 87% of enterprise AI teams now use MCP (Gartner 2026)\n📊 94% report reduced integration time\n📊 3.2x faster agent deployment\n📊 67% less "connector maintenance"\n\nThink about what that means:\n\nYou build ONE MCP server for your database.\nEvery AI model—current and future—can use it.\nNo more rewriting integrations when you switch providers.\n\nThe Linux Foundation backing sealed it. Microsoft, Google, AWS, Anthropic—all committed.\n\n2,400+ community servers already exist.\nYou can build your own in 20 lines of Python.\n\nThe N×M problem is solved. We\'re in N+M territory now.\n\nIf your team is still building custom AI integrations in 2026, you\'re maintaining a drawer full of proprietary cables in a USB-C world.\n\n---\n\n♻️ Repost if your team has made the switch\n💬 Comment: What was your worst "custom integration" horror story?',
     tokens: { prompt_tokens: 2100, completion_tokens: 890, total_tokens: 2990 },
-    cost: { input_cost: 0.0053, output_cost: 0.0089, total_cost: 0.0142, currency: 'USD' },
+    cost: { input_cost: 0.021, output_cost: 0.0445, total_cost: 0.0655, currency: 'USD' },
     duration_ms: 4200,
     parent_step_id: 'step-007',
   }),
@@ -214,8 +216,8 @@ const demoSteps: TraceStep[] = [
     mcp: {
       server_name: 'linkedin-api',
       tool_name: 'create_draft',
-      params: { content: '[Final post content]', visibility: 'public', schedule: '2026-04-10T09:00:00Z' },
-      result: { draft_id: 'li-draft-8472', status: 'scheduled', scheduled_for: '2026-04-10T09:00:00Z' },
+      params: { content: '[Final post content]', visibility: 'public', schedule: '2026-12-15T09:00:00Z' },
+      result: { draft_id: 'li-draft-8472', status: 'scheduled', scheduled_for: '2026-12-15T09:00:00Z' },
       schema: { type: 'object', properties: { content: { type: 'string' }, visibility: { type: 'string' }, schedule: { type: 'string' } } },
       duration_ms: 890,
       valid: true,
@@ -232,7 +234,7 @@ const demoSteps: TraceStep[] = [
     provider: 'anthropic',
     model: 'claude-sonnet-5-5',
     prompt: 'Summarize the workflow completion status.',
-    response: '✅ WORKFLOW COMPLETE\n\n📋 Summary:\n- Research: 3 sources analyzed, brief generated\n- Writing: 1,247 character post drafted (optimal length)\n- Editing: Facts verified, engagement score 9.2/10\n- Publishing: Scheduled for Apr 10, 9:00 AM UTC\n\n💰 Total cost: $0.0416\n⏱️ Total time: 18.5 seconds\n🔗 13 steps across 5 agents\n\nAll phases completed successfully.',
+    response: '✅ WORKFLOW COMPLETE\n\n📋 Summary:\n- Research: 3 sources analyzed, brief generated\n- Writing: 1,247 character post drafted (optimal length)\n- Editing: Facts verified, engagement score 9.2/10\n- Publishing: Scheduled for Dec 15, 9:00 AM UTC\n\n💰 Total cost: $0.0972\n⏱️ Total time: 18.5 seconds\n🔗 13 steps across 5 agents\n\nAll phases completed successfully.',
     tokens: { prompt_tokens: 380, completion_tokens: 210, total_tokens: 590 },
     cost: { input_cost: 0.0011, output_cost: 0.0032, total_cost: 0.0043, currency: 'USD' },
     duration_ms: 980,
@@ -248,11 +250,11 @@ const failedSteps: TraceStep[] = [
     agent_name: 'CodeAgent',
     step_type: 'llm_call',
     provider: 'openai',
-    model: 'gpt-6-astra',
+    model: 'gpt-6.3-astra',
     prompt: 'Refactor the authentication module to use OAuth2 with PKCE flow.',
     response: 'I\'ll start by examining the current auth module and planning the refactor...',
     tokens: { prompt_tokens: 450, completion_tokens: 180, total_tokens: 630 },
-    cost: { input_cost: 0.0011, output_cost: 0.0018, total_cost: 0.0029, currency: 'USD' },
+    cost: { input_cost: 0.0045, output_cost: 0.009, total_cost: 0.0135, currency: 'USD' },
     duration_ms: 1100,
   }),
   makeStep({
@@ -273,11 +275,11 @@ const failedSteps: TraceStep[] = [
     agent_name: 'CodeAgent',
     step_type: 'llm_call',
     provider: 'openai',
-    model: 'gpt-6-astra',
+    model: 'gpt-6.3-astra',
     prompt: 'Now refactor handler.ts to implement PKCE flow...',
     response: 'Let me update the file with the new OAuth2 PKCE implementation...',
     tokens: { prompt_tokens: 1200, completion_tokens: 890, total_tokens: 2090 },
-    cost: { input_cost: 0.0030, output_cost: 0.0089, total_cost: 0.0119, currency: 'USD' },
+    cost: { input_cost: 0.012, output_cost: 0.0445, total_cost: 0.0565, currency: 'USD' },
     duration_ms: 3200,
   }),
   makeStep({
@@ -313,11 +315,11 @@ const failedSteps: TraceStep[] = [
     agent_name: 'CodeAgent',
     step_type: 'llm_call',
     provider: 'openai',
-    model: 'gpt-6-astra',
+    model: 'gpt-6.3-astra',
     prompt: 'Tests failed. Fix the PKCE verifier mismatch error.',
     response: 'I see the issue — the code verifier needs to be stored before the challenge is generated...',
     tokens: { prompt_tokens: 2800, completion_tokens: 950, total_tokens: 3750 },
-    cost: { input_cost: 0.0070, output_cost: 0.0095, total_cost: 0.0165, currency: 'USD' },
+    cost: { input_cost: 0.028, output_cost: 0.0475, total_cost: 0.0755, currency: 'USD' },
     duration_ms: 3800,
     anomalies: [{ type: 'repeated_prompt', severity: 'warning', message: 'Similar prompt detected (85% match with step 2)', details: 'Agent may be stuck in a fix-test loop' }],
   }),
@@ -353,14 +355,14 @@ const failedSteps: TraceStep[] = [
     agent_name: 'CodeAgent',
     step_type: 'llm_call',
     provider: 'openai',
-    model: 'gpt-6-astra',
+    model: 'gpt-6.3-astra',
     prompt: 'Still 2 tests failing. Fix: Missing redirect_uri and Token refresh loop.',
     response: 'The redirect_uri needs to be passed in the initial authorization request...',
     tokens: { prompt_tokens: 4200, completion_tokens: 1100, total_tokens: 5300 },
-    cost: { input_cost: 0.0105, output_cost: 0.0110, total_cost: 0.0215, currency: 'USD' },
+    cost: { input_cost: 0.042, output_cost: 0.055, total_cost: 0.097, currency: 'USD' },
     duration_ms: 5200,
     anomalies: [
-      { type: 'infinite_loop', severity: 'critical', message: 'Loop detected: 3 consecutive fix→test→fail cycles', details: 'Agent has entered a fix-test loop pattern. Total loop cost: $0.0499' },
+      { type: 'infinite_loop', severity: 'critical', message: 'Loop detected: 3 consecutive fix→test→fail cycles', details: 'Agent has entered a fix-test loop pattern. Total loop cost: $0.2290' },
       { type: 'high_cost', severity: 'warning', message: 'Token usage escalating: 5,300 tokens (2.1x increase from step 5)', details: 'Context window growing as failed attempts accumulate' },
     ],
   }),
@@ -374,7 +376,7 @@ const failedSteps: TraceStep[] = [
     error_message: 'AgentLens: Automatic loop detection triggered. Agent halted after 3 fix→test→fail cycles.',
     error_type: 'LoopDetection',
     duration_ms: 1,
-    anomalies: [{ type: 'infinite_loop', severity: 'critical', message: 'Workflow terminated: Agent was stuck in an infinite fix-test loop', details: 'Total cost before halt: $0.0528 across 10 steps. Without detection, estimated cost at 50 iterations: $2.64' }],
+    anomalies: [{ type: 'infinite_loop', severity: 'critical', message: 'Workflow terminated: Agent was stuck in an infinite fix-test loop', details: 'Total cost before halt: $0.2425 across 10 steps. Without detection, estimated cost at 50 iterations: $2.64' }],
   }),
 ];
 
@@ -382,19 +384,19 @@ export const demoSessions: TraceSession[] = [
   {
     id: 'demo-session-001',
     name: 'LinkedIn Blog Post Pipeline',
-    started_at: new Date(Date.now() - 120000).toISOString(),
-    ended_at: new Date(Date.now() - 98000).toISOString(),
+    started_at: new Date(DEMO_BASE_TIMESTAMP_MS - 120000).toISOString(),
+    ended_at: new Date(DEMO_BASE_TIMESTAMP_MS - 98000).toISOString(),
     status: 'completed',
     agents: [
       { name: 'Orchestrator', color: '#8b5cf6', model: 'claude-sonnet-5-5', provider: 'anthropic', step_count: 4, total_tokens: 1119, total_cost: 0.0081 },
       { name: 'Researcher', color: '#06b6d4', model: 'claude-sonnet-5-5', provider: 'anthropic', step_count: 3, total_tokens: 2470, total_cost: 0.0149 },
-      { name: 'Writer', color: '#f59e0b', model: 'gpt-6-astra', provider: 'openai', step_count: 1, total_tokens: 2990, total_cost: 0.0142 },
+      { name: 'Writer', color: '#f59e0b', model: 'gpt-6.3-astra', provider: 'openai', step_count: 1, total_tokens: 2990, total_cost: 0.0655 },
       { name: 'Editor', color: '#10b981', model: 'claude-sonnet-5-5', provider: 'anthropic', step_count: 2, total_tokens: 1540, total_cost: 0.0087 },
       { name: 'Publisher', color: '#ef4444', provider: 'anthropic', step_count: 1, total_tokens: 0, total_cost: 0 },
     ],
     total_steps: 13,
     total_tokens: 8709,
-    total_cost: 0.0459,
+    total_cost: 0.0972,
     total_duration_ms: 18553,
     anomaly_count: 0,
     steps: demoSteps,
@@ -402,15 +404,15 @@ export const demoSessions: TraceSession[] = [
   {
     id: 'demo-session-002',
     name: 'OAuth2 PKCE Refactor ⚠️',
-    started_at: new Date(Date.now() - 300000).toISOString(),
-    ended_at: new Date(Date.now() - 270000).toISOString(),
+    started_at: new Date(DEMO_BASE_TIMESTAMP_MS - 300000).toISOString(),
+    ended_at: new Date(DEMO_BASE_TIMESTAMP_MS - 270000).toISOString(),
     status: 'failed',
     agents: [
-      { name: 'CodeAgent', color: '#3b82f6', model: 'gpt-6-astra', provider: 'openai', step_count: 10, total_tokens: 12400, total_cost: 0.0528 },
+      { name: 'CodeAgent', color: '#3b82f6', model: 'gpt-6.3-astra', provider: 'openai', step_count: 10, total_tokens: 11770, total_cost: 0.2425 },
     ],
     total_steps: 10,
-    total_tokens: 12400,
-    total_cost: 0.0528,
+    total_tokens: 11770,
+    total_cost: 0.2425,
     total_duration_ms: 18404,
     anomaly_count: 4,
     steps: failedSteps,

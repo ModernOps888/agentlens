@@ -4,8 +4,17 @@
 
 import type { TraceSession, TraceStep, CostBreakdown } from './types';
 import { calculateCost } from './types';
+import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+
+const SHARE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+interface ShareTokenEntry {
+  sessionId: string;
+  expiresAt: number;
+  snapshot?: TraceSession;
+}
 
 /** Raw ingest payload from the SDK — loosely typed to accept any field */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -75,6 +84,7 @@ class TraceStore {
   private config: StorageConfig;
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
   private sampledOutSessions: Set<string> = new Set();
+  private shareTokens: Map<string, ShareTokenEntry> = new Map();
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private persistDirty = false;
 
@@ -104,6 +114,7 @@ class TraceStore {
         sessions: Array<[string, TraceSession]>;
         agentColors: Array<[string, string]>;
         colorIndex: number;
+        shareTokens?: Array<[string, ShareTokenEntry]>;
       };
 
       if (data.sessions && Array.isArray(data.sessions)) {
@@ -114,6 +125,12 @@ class TraceStore {
       }
       if (typeof data.colorIndex === 'number') {
         this.colorIndex = data.colorIndex;
+      }
+      if (data.shareTokens && Array.isArray(data.shareTokens)) {
+        const now = Date.now();
+        this.shareTokens = new Map(
+          data.shareTokens.filter(([, entry]) => entry && typeof entry.expiresAt === 'number' && entry.expiresAt > now)
+        );
       }
 
       console.log(`[AgentLens] Hydrated ${this.sessions.size} sessions from disk`);
@@ -147,6 +164,7 @@ class TraceStore {
         sessions: Array.from(this.sessions.entries()),
         agentColors: Array.from(this.agentColorMap.entries()),
         colorIndex: this.colorIndex,
+        shareTokens: Array.from(this.shareTokens.entries()),
         savedAt: new Date().toISOString(),
       };
 
@@ -235,6 +253,13 @@ class TraceStore {
 
     // Prune stale sampled-out session IDs to prevent unbounded Set growth
     this.pruneSampledOutSessions();
+
+    // Prune expired share tokens
+    for (const [token, entry] of this.shareTokens) {
+      if (now > entry.expiresAt) {
+        this.shareTokens.delete(token);
+      }
+    }
   }
 
   /** Determine if a session should be sampled (captured) */
@@ -609,18 +634,35 @@ class TraceStore {
     );
   }
 
-  /** Share a session — generates a share token */
-  shareSession(sessionId: string): string | null {
-    const session = this.sessions.get(sessionId);
-    if (!session) return null;
-    const token = Buffer.from(sessionId).toString('base64url');
+  /** Share a session — generates a cryptographic random token with 7-day TTL */
+  shareSession(sessionId: string, fallbackSession?: TraceSession): string | null {
+    const live = this.sessions.get(sessionId);
+    const target = live || (fallbackSession && fallbackSession.id === sessionId ? fallbackSession : undefined);
+    if (!target) return null;
+
+    const token = randomBytes(24).toString('base64url');
+    this.shareTokens.set(token, {
+      sessionId,
+      expiresAt: Date.now() + SHARE_TOKEN_TTL_MS,
+      snapshot: live ? undefined : target,
+    });
+    this.schedulePersist();
     return token;
   }
 
-  /** Get session by share token */
+  /** Get session by cryptographic share token (returns undefined if missing or expired) */
   getSharedSession(token: string): TraceSession | undefined {
-    const sessionId = Buffer.from(token, 'base64url').toString();
-    return this.sessions.get(sessionId);
+    if (!token || typeof token !== 'string') return undefined;
+    const entry = this.shareTokens.get(token);
+    if (!entry) return undefined;
+
+    if (Date.now() > entry.expiresAt) {
+      this.shareTokens.delete(token);
+      this.schedulePersist();
+      return undefined;
+    }
+
+    return this.sessions.get(entry.sessionId) ?? entry.snapshot;
   }
 
   clear() {
@@ -628,6 +670,7 @@ class TraceStore {
     this.agentColorMap.clear();
     this.colorIndex = 0;
     this.sampledOutSessions.clear();
+    this.shareTokens.clear();
     this.flushToDisk();
   }
 

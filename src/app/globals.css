@@ -473,6 +473,7 @@ body {
   height: 12px;
   border-radius: 50%;
   border: 2px solid var(--bg-root);
+  background: var(--agent-color, var(--accent-purple));
   z-index: 1;
   transition: all var(--transition-fast);
 }

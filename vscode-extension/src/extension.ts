@@ -8,7 +8,28 @@
 import * as vscode from 'vscode';
 
 let statusBarItem: vscode.StatusBarItem;
-let isCapturing = false;
+
+function sanitizeServerUrl(raw: unknown): string {
+  const candidate = typeof raw === 'string' ? raw.trim() : '';
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return (parsed.origin + parsed.pathname).replace(/\/+$/, '');
+    }
+  } catch {
+    // Fallback to default localhost URL
+  }
+  return 'http://localhost:3000';
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
 
 export function activate(context: vscode.ExtensionContext) {
   console.log('AgentLens extension activated');
@@ -31,17 +52,13 @@ export function activate(context: vscode.ExtensionContext) {
 
   // Register tree data providers
   const sessionsProvider = new SessionsTreeProvider();
-  const timelineProvider = new TimelineTreeProvider();
-  const agentsProvider = new AgentsTreeProvider();
 
   vscode.window.registerTreeDataProvider('agentlens.sessions', sessionsProvider);
-  vscode.window.registerTreeDataProvider('agentlens.timeline', timelineProvider);
-  vscode.window.registerTreeDataProvider('agentlens.agents', agentsProvider);
 
   // Auto-connect if configured
   const config = vscode.workspace.getConfiguration('agentlens');
   if (config.get('autoConnect')) {
-    connectToServer(config.get('serverUrl') || 'http://localhost:3000');
+    connectToServer(sanitizeServerUrl(config.get('serverUrl')));
   }
 }
 
@@ -56,22 +73,34 @@ function openPanel(context: vscode.ExtensionContext) {
     }
   );
 
-  const serverUrl = vscode.workspace.getConfiguration('agentlens').get('serverUrl') || 'http://localhost:3000';
+  const serverUrl = sanitizeServerUrl(
+    vscode.workspace.getConfiguration('agentlens').get('serverUrl')
+  );
 
   panel.webview.onDidReceiveMessage(
     (msg: { command?: string; url?: string }) => {
-      if (msg.command === 'openExternal' && msg.url) {
-        vscode.env.openExternal(vscode.Uri.parse(msg.url));
+      if (msg.command === 'openExternal' && typeof msg.url === 'string') {
+        try {
+          const parsed = new URL(msg.url);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            vscode.env.openExternal(vscode.Uri.parse(parsed.toString()));
+          }
+        } catch {
+          // Ignore invalid URLs
+        }
       }
     },
     undefined,
     context.subscriptions
   );
 
-  panel.webview.html = getWebviewContent(serverUrl as string);
+  panel.webview.html = getWebviewContent(serverUrl);
 }
 
-function getWebviewContent(serverUrl: string): string {
+function getWebviewContent(rawServerUrl: string): string {
+  const serverUrl = sanitizeServerUrl(rawServerUrl);
+  const safeHtmlUrl = escapeHtmlAttr(serverUrl);
+  const safeJsUrl = JSON.stringify(serverUrl);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -161,10 +190,10 @@ function getWebviewContent(serverUrl: string): string {
     <button class="btn" onclick="openInBrowser()">Open Full UI ↗</button>
     <button class="btn" onclick="refreshSessions()">Refresh Sessions</button>
   </div>
-  <iframe id="agentlens-frame" src="${serverUrl}"></iframe>
+  <iframe id="agentlens-frame" src="${safeHtmlUrl}"></iframe>
   <script>
     const vscode = acquireVsCodeApi();
-    const serverUrl = '${serverUrl}';
+    const serverUrl = ${safeJsUrl};
 
     function openInBrowser() {
       vscode.postMessage({ command: 'openExternal', url: serverUrl });
@@ -212,14 +241,12 @@ async function connectToServer(url: string) {
 }
 
 function startCapture() {
-  isCapturing = true;
   statusBarItem.text = '$(record) AgentLens Recording...';
   statusBarItem.color = '#ef4444';
   vscode.window.showInformationMessage('AgentLens: Trace capture started. Run your agent code now.');
 }
 
 function stopCapture() {
-  isCapturing = false;
   statusBarItem.text = '$(debug-alt) AgentLens ●';
   statusBarItem.color = '#10b981';
   vscode.window.showInformationMessage('AgentLens: Trace capture stopped.');
@@ -227,7 +254,7 @@ function stopCapture() {
 
 async function exportTrace() {
   const config = vscode.workspace.getConfiguration('agentlens');
-  const serverUrl = config.get('serverUrl') || 'http://localhost:3000';
+  const serverUrl = sanitizeServerUrl(config.get('serverUrl'));
 
   try {
     const response = await fetch(`${serverUrl}/api/sessions`);
@@ -254,9 +281,10 @@ async function connectServer() {
   });
 
   if (url) {
+    const safeUrl = sanitizeServerUrl(url);
     const config = vscode.workspace.getConfiguration('agentlens');
-    await config.update('serverUrl', url, vscode.ConfigurationTarget.Global);
-    connectToServer(url);
+    await config.update('serverUrl', safeUrl, vscode.ConfigurationTarget.Global);
+    connectToServer(safeUrl);
   }
 }
 
@@ -268,7 +296,7 @@ class SessionsTreeProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
   async getChildren(): Promise<vscode.TreeItem[]> {
     try {
       const config = vscode.workspace.getConfiguration('agentlens');
-      const serverUrl = config.get('serverUrl') || 'http://localhost:3000';
+      const serverUrl = sanitizeServerUrl(config.get('serverUrl'));
       const response = await fetch(`${serverUrl}/api/sessions`);
       const sessions = await response.json() as Array<Record<string, unknown>>;
 
@@ -287,20 +315,6 @@ class SessionsTreeProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
     } catch {
       return [new vscode.TreeItem('Connect to server to see sessions')];
     }
-  }
-}
-
-class TimelineTreeProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
-  getTreeItem(element: vscode.TreeItem): vscode.TreeItem { return element; }
-  getChildren(): vscode.TreeItem[] {
-    return [new vscode.TreeItem('Select a session to view timeline')];
-  }
-}
-
-class AgentsTreeProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
-  getTreeItem(element: vscode.TreeItem): vscode.TreeItem { return element; }
-  getChildren(): vscode.TreeItem[] {
-    return [new vscode.TreeItem('Select a session to view agents')];
   }
 }
 

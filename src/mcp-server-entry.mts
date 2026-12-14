@@ -37,7 +37,7 @@ const AGENTLENS_URL = (process.env.AGENTLENS_URL || 'http://127.0.0.1:3000').rep
 // Updated June 2026: MCP protocol version updated
 const PROTOCOL_VERSION = '2025-11-25';
 const SERVER_NAME = 'agentlens';
-const SERVER_VERSION = '1.3.0';
+const SERVER_VERSION = '1.4.0';
 
 // ─── Tool Definitions ────────────────────────────────────────────────────
 
@@ -126,7 +126,9 @@ const TOOLS = [
 // ─── HTTP Helpers ────────────────────────────────────────────────────────
 
 async function fetchJSON(path: string): Promise<unknown> {
-  const resp = await fetch(`${AGENTLENS_URL}${path}`);
+  const resp = await fetch(`${AGENTLENS_URL}${path}`, {
+    signal: AbortSignal.timeout(10000),
+  });
   if (!resp.ok) {
     throw new Error(`AgentLens API error: ${resp.status} ${resp.statusText}`);
   }
@@ -166,7 +168,7 @@ interface Session {
 async function handleTool(name: string, args: Record<string, unknown>): Promise<string> {
   switch (name) {
     case 'agentlens_list_sessions': {
-      const sessions = await fetchJSON('/api/ingest') as Session[];
+      const sessions = await fetchJSON('/api/sessions') as Session[];
       const limit = Math.min(Number(args.limit) || 10, 50);
       const summaries = sessions.slice(0, limit).map(s => ({
         id: s.id,
@@ -184,10 +186,14 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
     }
 
     case 'agentlens_get_session': {
-      const sessionId = args.session_id as string;
-      const sessions = await fetchJSON('/api/ingest') as Session[];
-      const session = sessions.find(s => s.id === sessionId);
-      if (!session) {
+      const sessionId = String(args.session_id || '').trim();
+      if (!sessionId) {
+        return JSON.stringify({ error: 'session_id is required' });
+      }
+      let session: Session;
+      try {
+        session = await fetchJSON(`/api/sessions?id=${encodeURIComponent(sessionId)}`) as Session;
+      } catch {
         return JSON.stringify({ error: `Session '${sessionId}' not found` });
       }
       // Return a summarized view (full prompts can be huge)
@@ -237,7 +243,7 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
     }
 
     case 'agentlens_get_anomalies': {
-      const sessions = await fetchJSON('/api/ingest') as Session[];
+      const sessions = await fetchJSON('/api/sessions') as Session[];
       const limit = Math.min(Number(args.limit) || 10, 50);
       const anomalies: Array<Record<string, unknown>> = [];
 
@@ -262,7 +268,7 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
     }
 
     case 'agentlens_get_cost_summary': {
-      const sessions = await fetchJSON('/api/ingest') as Session[];
+      const sessions = await fetchJSON('/api/sessions') as Session[];
       const limit = Math.min(Number(args.limit) || 10, 50);
 
       let totalCost = 0;

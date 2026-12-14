@@ -4,6 +4,9 @@
 
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';
+import { authorizeMutation, readJsonBodyWithLimit } from '@/lib/api-auth';
+
+const MAX_STORAGE_BYTES = 65_536; // 64 KiB
 
 export async function GET() {
   return NextResponse.json({
@@ -13,8 +16,13 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const authError = authorizeMutation(request);
+  if (authError) return authError;
+
   try {
-    const body = await request.json();
+    const parsed = await readJsonBodyWithLimit<Record<string, unknown>>(request, MAX_STORAGE_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
 
     // Validate and apply config updates
     const updates: Record<string, unknown> = {};

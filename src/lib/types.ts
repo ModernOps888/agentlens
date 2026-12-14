@@ -122,9 +122,19 @@ export interface SessionSummary {
 }
 
 // Model pricing per 1M tokens (input/output)
-// Updated October 2026: frontier and open-weight model catalogs
+// Updated December 14, 2026: frontier and open-weight model catalogs
 export const MODEL_PRICING: Record<string, { input: number; output: number }> = {
-  // OpenAI Frontier & Reasoning (October 2026)
+  // OpenAI Frontier & Reasoning (December 2026)
+  'gpt-6.3-astra': { input: 10.00, output: 50.00 },
+  'gpt-6-3-astra': { input: 10.00, output: 50.00 },
+  'gpt-6.2-astra': { input: 10.00, output: 50.00 },
+  'gpt-6-2-astra': { input: 10.00, output: 50.00 },
+  'gpt-6.2-sol': { input: 2.00, output: 10.00 },
+  'gpt-6-2-sol': { input: 2.00, output: 10.00 },
+  'gpt-6.1-terra': { input: 0.60, output: 2.40 },
+  'gpt-6-1-terra': { input: 0.60, output: 2.40 },
+  'gpt-6-luna': { input: 0.15, output: 0.60 },
+  'gpt-6.0-luna': { input: 0.15, output: 0.60 },
   'gpt-6-astra': { input: 10.00, output: 50.00 },
   'astra-6': { input: 10.00, output: 50.00 },
   'gpt-6-1-sol': { input: 2.00, output: 10.00 },
@@ -133,18 +143,12 @@ export const MODEL_PRICING: Record<string, { input: number; output: number }> = 
   'gpt-5.6-sol': { input: 3.00, output: 24.00 },
   'gpt-5.6-terra': { input: 0.60, output: 2.40 },
   'gpt-5.6-luna': { input: 0.15, output: 0.60 },
-  'gpt-5.4': { input: 2.50, output: 10.00 },
-  'gpt-5.4-mini': { input: 0.15, output: 0.60 },
-  'gpt-5.4-nano': { input: 0.05, output: 0.20 },
-  'gpt-5': { input: 2.50, output: 10.00 },
-  'o1': { input: 15.00, output: 60.00 },
-  'o1-mini': { input: 3.00, output: 12.00 },
-  'o3': { input: 2.00, output: 8.00 },
-  'o3-mini': { input: 1.10, output: 4.40 },
-  'gpt-4o': { input: 2.50, output: 10.00 },
-  'gpt-4o-mini': { input: 0.15, output: 0.60 },
 
-  // Anthropic Frontier & Reasoning (October 2026)
+  // Anthropic Frontier & Reasoning (API 2026-10-21 / December 2026)
+  'claude-mythos-5-2': { input: 15.00, output: 75.00 },
+  'claude-mythos-5.2': { input: 15.00, output: 75.00 },
+  'claude-fable-5-2': { input: 10.00, output: 50.00 },
+  'claude-fable-5.2': { input: 10.00, output: 50.00 },
   'claude-opus-5-5': { input: 15.00, output: 75.00 },
   'claude-opus-5.5': { input: 15.00, output: 75.00 },
   'claude-sonnet-5-5': { input: 3.00, output: 15.00 },
@@ -156,44 +160,53 @@ export const MODEL_PRICING: Record<string, { input: number; output: number }> = 
   'claude-fable-5': { input: 10.00, output: 50.00 },
   'claude-mythos-5': { input: 15.00, output: 75.00 },
   'claude-sonnet-5': { input: 3.00, output: 15.00 },
-  'claude-opus-4-8': { input: 15.00, output: 75.00 },
-  'claude-opus-4.7': { input: 15.00, output: 75.00 },
-  'claude-sonnet-4-6': { input: 3.00, output: 15.00 },
-  'claude-sonnet-4.6': { input: 3.00, output: 15.00 },
-  'claude-4-opus': { input: 15.00, output: 75.00 },
-  'claude-4-sonnet': { input: 3.00, output: 15.00 },
 
-  // Google DeepMind Gemini (October 2026)
+  // Google DeepMind Gemini (December 2026)
+  'gemini-4-carbon': { input: 2.50, output: 12.00 },
+  'gemini-4.0-carbon': { input: 2.50, output: 12.00 },
+  'gemini-4-neon': { input: 1.25, output: 5.00 },
+  'gemini-4.0-neon': { input: 1.25, output: 5.00 },
+  'gemini-4-hydrogen': { input: 0.30, output: 1.20 },
+  'gemini-4.0-hydrogen': { input: 0.30, output: 1.20 },
+  // Retiring Dec 15, 2026: migrate defaults to gemini-4-carbon or gemini-4-neon
   'gemini-4-argon': { input: 2.50, output: 12.00 },
   'gemini-4.0-argon': { input: 2.50, output: 12.00 },
   'gemini-3-8-pro': { input: 1.25, output: 10.00 },
   'gemini-3.8-pro': { input: 1.25, output: 10.00 },
   'gemini-3-8-flash': { input: 0.75, output: 3.75 },
   'gemini-3.8-flash': { input: 0.75, output: 3.75 },
-  'gemini-3.5-flash': { input: 0.10, output: 0.40 },
-  'gemini-3.1-pro': { input: 1.25, output: 10.00 },
-  'gemini-2.5-pro': { input: 1.25, output: 10.00 },
-  'gemini-2.5-flash': { input: 0.075, output: 0.30 },
-  'gemini-2-0-pro': { input: 1.25, output: 5.00 },
-  'gemini-2.0-pro': { input: 1.25, output: 5.00 },
-  'gemini-2.0-flash': { input: 0.10, output: 0.40 },
+  'gemini-3-8-flash-lite': { input: 0.15, output: 0.60 },
+  'gemini-3.8-flash-lite': { input: 0.15, output: 0.60 },
+  'gemini-3-8-live': { input: 0.75, output: 3.75 },
+  'gemini-3.8-live': { input: 0.75, output: 3.75 },
 
-  // DeepSeek (October 2026)
+  // DeepSeek (December 2026)
   'deepseek-v4-pro': { input: 0.66, output: 1.98 },
+  'deepseek-flash': { input: 0.14, output: 0.28 },
   'deepseek-chat': { input: 0.27, output: 1.10 },
   'deepseek-v3': { input: 0.27, output: 1.10 },
-  'deepseek-chat-v3-0324': { input: 0.27, output: 1.10 },
   'deepseek-r1': { input: 0.55, output: 2.19 },
   'deepseek-reasoner': { input: 0.55, output: 2.19 },
 
-  // xAI Grok (October 2026)
+  // xAI Grok (December 2026)
+  'grok-4.7-heavy': { input: 5.00, output: 25.00 },
+  'grok-4-7-heavy': { input: 5.00, output: 25.00 },
   'grok-4-7': { input: 3.00, output: 15.00 },
   'grok-4.7': { input: 3.00, output: 15.00 },
+  'grok-4.7-mini': { input: 0.30, output: 1.00 },
+  'grok-4-7-mini': { input: 0.30, output: 1.00 },
   'grok-4.6': { input: 2.00, output: 6.00 },
-  'grok-4.5': { input: 3.00, output: 15.00 },
   'grok-4': { input: 3.00, output: 15.00 },
 
-  // Meta & Open Frontier (October 2026)
+  // Meta & Open Frontier (December 2026)
+  'llama-4-maverick': { input: 0.25, output: 0.85 },
+  'llama-4-scout': { input: 0.15, output: 0.50 },
+  'llama-4': { input: 0.20, output: 0.60 },
+  'mistral-large-4': { input: 2.00, output: 6.00 },
+  'mistral-small-4': { input: 0.20, output: 0.60 },
+  'qwen4-max': { input: 1.20, output: 4.00 },
+  'kimi-k3.1-pro': { input: 1.00, output: 3.00 },
+  'kimi-k3-1-pro': { input: 1.00, output: 3.00 },
   'muse-spark-1.3': { input: 1.25, output: 4.25 },
   'llama-3-3-70b': { input: 0.35, output: 0.40 },
   'llama-3.3-70b': { input: 0.35, output: 0.40 },
@@ -206,7 +219,7 @@ export const MODEL_PRICING: Record<string, { input: number; output: number }> = 
   'qwen2.5-coder': { input: 0, output: 0 },
 };
 
-function resolveModelPricing(rawModel: string): { input: number; output: number } {
+export function resolveModelPricing(rawModel: string): { input: number; output: number } {
   if (!rawModel) return { input: 0, output: 0 };
   const lower = rawModel.trim().toLowerCase();
 

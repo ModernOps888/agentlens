@@ -12,18 +12,18 @@
  *
  * // Automatic OpenAI wrapping
  * const client = lens.wrapOpenAI(new OpenAI());
- * const response = await client.chat.completions.create({ model: 'gpt-6-astra', messages: [...] });
+ * const response = await client.chat.completions.create({ model: 'gpt-6.3-astra', messages: [...] });
  *
  * // Automatic Anthropic (Claude) wrapping
  * const claude = lens.wrapAnthropic(new Anthropic());
  * const msg = await claude.messages.create({ model: 'claude-sonnet-5-5', max_tokens: 1024, messages: [...] });
  *
- * // Automatic Google Gemini wrapping
- * const model = lens.wrapGoogle(genAI.getGenerativeModel({ model: 'gemini-3.8-flash' }));
- * const result = await model.generateContent('Explain quantum computing');
+ * // Automatic Google Gemini wrapping (@google/genai)
+ * const ai = lens.wrapGoogle(new GoogleGenAI({ apiKey: 'API_KEY' }));
+ * const result = await ai.models.generateContent({ model: 'gemini-4-carbon', contents: 'Explain quantum computing' });
  *
  * // Manual tracing
- * await lens.traceLLMCall({ agentName: 'Agent', model: 'gpt-6-astra', prompt: '...', response: '...' });
+ * await lens.traceLLMCall({ agentName: 'Agent', model: 'gpt-6.3-astra', prompt: '...', response: '...' });
  *
  * await lens.end();
  * ```
@@ -37,6 +37,7 @@ interface AgentLensOptions {
   sessionName?: string;
   serverUrl?: string;
   sessionId?: string;
+  apiKey?: string;
 }
 
 interface TokenUsage {
@@ -81,21 +82,28 @@ export class AgentLens {
   private serverUrl: string;
   private sessionId: string;
   private sessionName: string;
+  private apiKey?: string;
 
   constructor(options: AgentLensOptions = {}) {
     this.serverUrl = (options.serverUrl || DEFAULT_URL).replace(/\/$/, '');
     this.sessionId = options.sessionId || randomUUID();
     this.sessionName = options.sessionName || 'Untitled Session';
+    this.apiKey = options.apiKey || process.env.AGENTLENS_API_KEY;
   }
 
   private async send(data: Record<string, unknown>, action?: string): Promise<Record<string, unknown>> {
     let url = `${this.serverUrl}/api/ingest`;
     if (action) url += `?action=${action}`;
 
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (this.apiKey) {
+      headers['Authorization'] = `Bearer ${this.apiKey}`;
+    }
+
     try {
       const resp = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(data),
         signal: AbortSignal.timeout(5000),
       });
@@ -212,7 +220,8 @@ export class AgentLens {
    * Works with the `openai` npm package.
    */
   wrapOpenAI<T>(client: T, agentName: string = 'Agent'): T {
-    const lens = this;
+    const traceLLMCall = this.traceLLMCall.bind(this);
+    const traceError = this.traceError.bind(this);
     const c = client as Record<string, unknown>;
 
     if (c.chat && typeof c.chat === 'object') {
@@ -264,11 +273,29 @@ export class AgentLens {
             let provider = 'openai';
             if (modelLower.includes('grok')) provider = 'xai';
             else if (modelLower.includes('deepseek')) provider = 'deepseek';
-            else if (modelLower.includes('claude') || modelLower.includes('sonnet') || modelLower.includes('opus')) provider = 'anthropic';
-            else if (modelLower.includes('gemini') || modelLower.includes('argon')) provider = 'google';
-            else if (modelLower.includes('muse-spark')) provider = 'meta';
+            else if (
+              modelLower.includes('claude') ||
+              modelLower.includes('sonnet') ||
+              modelLower.includes('opus') ||
+              modelLower.includes('haiku') ||
+              modelLower.includes('mythos') ||
+              modelLower.includes('fable')
+            ) provider = 'anthropic';
+            else if (
+              modelLower.includes('gemini') ||
+              modelLower.includes('carbon') ||
+              modelLower.includes('neon') ||
+              modelLower.includes('hydrogen') ||
+              modelLower.includes('argon')
+            ) provider = 'google';
+            else if (
+              modelLower.includes('llama-4') ||
+              modelLower.includes('llama4') ||
+              modelLower.includes('muse-spark')
+            ) provider = 'meta';
+            else if (modelLower.includes('terra') || modelLower.includes('luna') || modelLower.includes('astra')) provider = 'openai';
 
-            await lens.traceLLMCall({
+            await traceLLMCall({
               agentName,
               model: actualModel,
               provider,
@@ -282,7 +309,7 @@ export class AgentLens {
 
             return response;
           } catch (err) {
-            await lens.traceError(agentName, String(err));
+            await traceError(agentName, String(err));
             throw err;
           }
         };
@@ -310,7 +337,9 @@ export class AgentLens {
    * ```
    */
   wrapAnthropic<T>(client: T, agentName: string = 'Agent'): T {
-    const lens = this;
+    const traceLLMCall = this.traceLLMCall.bind(this);
+    const traceToolCall = this.traceToolCall.bind(this);
+    const traceError = this.traceError.bind(this);
     const c = client as Record<string, unknown>;
 
     if (c.messages && typeof c.messages === 'object') {
@@ -363,7 +392,7 @@ export class AgentLens {
               } else if (block.type === 'tool_use') {
                 textParts.push(`[tool_use: ${block.name || 'unknown'}]`);
                 // Also trace the tool call separately
-                await lens.traceToolCall({
+                await traceToolCall({
                   agentName,
                   toolName: (block.name as string) || 'unknown',
                   toolInput: (block.input as Record<string, unknown>) || {},
@@ -387,7 +416,7 @@ export class AgentLens {
             };
           }
 
-          await lens.traceLLMCall({
+          await traceLLMCall({
             agentName,
             model: (kwargs.model as string) || (response.model as string) || 'unknown',
             provider: 'anthropic',
@@ -401,7 +430,7 @@ export class AgentLens {
 
           return response;
         } catch (err) {
-          await lens.traceError(agentName, String(err));
+          await traceError(agentName, String(err));
           throw err;
         }
       };
@@ -413,23 +442,69 @@ export class AgentLens {
   // ─── Google Gemini Client Wrapper ───────────────────────────────────
 
   /**
-   * Wrap a Google GenerativeModel to auto-trace generateContent() calls.
-   * Works with the `@google/generative-ai` npm package.
-   *
-   * @example
-   * ```typescript
-   * import { GoogleGenerativeAI } from '@google/generative-ai';
-   * const genAI = new GoogleGenerativeAI('API_KEY');
-   * const model = lens.wrapGoogle(
-   *   genAI.getGenerativeModel({ model: 'gemini-3.8-flash' }),
-   *   'GeminiAgent'
-   * );
-   * const result = await model.generateContent('Explain quantum computing');
-   * ```
+   * Wrap a Google Gemini client (`@google/genai` GoogleGenAI) or legacy GenerativeModel
+   * to auto-trace generateContent() calls.
    */
-  wrapGoogle<T>(model: T, agentName: string = 'Agent'): T {
-    const lens = this;
-    const m = model as Record<string, unknown>;
+  wrapGoogle<T>(clientOrModel: T, agentName: string = 'Agent'): T {
+    const traceLLMCall = this.traceLLMCall.bind(this);
+    const traceError = this.traceError.bind(this);
+    const m = clientOrModel as Record<string, unknown>;
+
+    // Modern @google/genai SDK: ai.models.generateContent({ model, contents })
+    if (m.models && typeof m.models === 'object') {
+      const models = m.models as Record<string, unknown>;
+      if (typeof models.generateContent === 'function') {
+        const originalGenerate = models.generateContent as (params: Record<string, unknown>) => Promise<unknown>;
+        models.generateContent = async function (params: Record<string, unknown>) {
+          const start = Date.now();
+          try {
+            const response = await originalGenerate.apply(this, [params]) as Record<string, unknown>;
+            const durationMs = Date.now() - start;
+
+            const modelName = String(params?.model || 'gemini-unknown').replace(/^models\//, '');
+            const contents = params?.contents;
+            const prompt = typeof contents === 'string'
+              ? contents
+              : Array.isArray(contents)
+                ? contents.map(String).join(' ')
+                : contents != null
+                  ? JSON.stringify(contents).substring(0, 500)
+                  : '';
+
+            let responseText = '';
+            if (typeof response.text === 'string') {
+              responseText = response.text;
+            } else if (typeof response.text === 'function') {
+              responseText = (response.text as () => string)();
+            }
+
+            let tokens: TokenUsage | undefined;
+            const usageMetadata = response.usageMetadata as Record<string, number> | undefined;
+            if (usageMetadata) {
+              const promptTokens = usageMetadata.promptTokenCount || 0;
+              const completionTokens = usageMetadata.candidatesTokenCount || 0;
+              const totalTokens = usageMetadata.totalTokenCount || (promptTokens + completionTokens);
+              tokens = { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: totalTokens };
+            }
+
+            await traceLLMCall({
+              agentName,
+              model: modelName,
+              provider: 'google',
+              prompt,
+              response: responseText,
+              tokens,
+              durationMs,
+            });
+            return response;
+          } catch (err) {
+            await traceError(agentName, String(err));
+            throw err;
+          }
+        };
+      }
+      return clientOrModel;
+    }
 
     if (typeof m.generateContent === 'function') {
       const originalGenerate = m.generateContent as (...args: unknown[]) => Promise<unknown>;
@@ -478,7 +553,7 @@ export class AgentLens {
             };
           }
 
-          await lens.traceLLMCall({
+          await traceLLMCall({
             agentName,
             model: modelName.replace('models/', ''),
             provider: 'google',
@@ -490,13 +565,13 @@ export class AgentLens {
 
           return response;
         } catch (err) {
-          await lens.traceError(agentName, String(err));
+          await traceError(agentName, String(err));
           throw err;
         }
       };
     }
 
-    return model;
+    return clientOrModel;
   }
 
   // ─── SSE Stream Connection ──────────────────────────────────────────

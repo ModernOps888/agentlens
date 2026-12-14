@@ -4,22 +4,31 @@
 
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';
+import { authorizeMutation, readJsonBodyWithLimit } from '@/lib/api-auth';
+
+const MAX_INGEST_BYTES = 1_048_576; // 1 MiB
 
 export async function POST(request: Request) {
+  const authError = authorizeMutation(request);
+  if (authError) return authError;
+
   try {
     const { searchParams } = new URL(request.url);
     const action = searchParams.get('action');
 
-    const body = await request.json();
+    const parsed = await readJsonBodyWithLimit<Record<string, unknown>>(request, MAX_INGEST_BYTES);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.data;
 
     // End session
     if (action === 'end') {
-      const { session_id, status } = body;
-      if (!session_id) {
+      const sessionId = typeof body.session_id === 'string' ? body.session_id : '';
+      const status = body.status === 'completed' || body.status === 'failed' ? body.status : 'completed';
+      if (!sessionId) {
         return NextResponse.json({ error: 'session_id required' }, { status: 400 });
       }
-      traceStore.endSession(session_id, status || 'completed');
-      return NextResponse.json({ ok: true, session_id });
+      traceStore.endSession(sessionId, status);
+      return NextResponse.json({ ok: true, session_id: sessionId });
     }
 
     // Ingest a single step
