@@ -74,9 +74,10 @@ test('Dec 14 2026 frontier models exist in MODEL_PRICING and calculateCost retur
     completion_tokens: 500,
     total_tokens: 1500,
   });
-  assert.equal(cost.input_cost, 0.01);
-  assert.equal(cost.output_cost, 0.025);
-  assert.equal(cost.total_cost, 0.035);
+  assert.equal(cost.input_cost, 0.008);
+  assert.equal(cost.output_cost, 0.02);
+  assert.equal(cost.total_cost, 0.028);
+  assert.ok(MODEL_PRICING['muse-ember-1.1'], 'Missing muse-ember-1.1 pricing');
 
   const ollamaPricing = resolveModelPricing('ollama/llama3:latest');
   assert.deepEqual(ollamaPricing, { input: 0, output: 0 });
@@ -159,7 +160,7 @@ test('api-auth enforces optional AGENTLENS_API_KEY and payload size caps', async
 
 test('security and hygiene invariants across source, extension, config, and README', () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.4.0');
+  assert.equal(pkg.version, '1.4.1');
   for (const deadDep of ['better-sqlite3', 'express', 'http-proxy', 'uuid', 'ws']) {
     assert.equal(pkg.dependencies[deadDep], undefined, `Unused dependency ${deadDep} still present`);
   }

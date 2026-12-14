@@ -1,13 +1,13 @@
 <div align="center">
 
-# 🔍 AgentLens (v1.4.0)
+# 🔍 AgentLens (v1.4.1)
 
 ### AI Agent Debugger & Replay Inspector
 
 **Chrome DevTools for AI Agents.** Capture, replay, and inspect every LLM call, tool invocation, and decision in your multi-agent workflows.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/Release-v1.4.0-emerald)](package.json)
+[![Release](https://img.shields.io/badge/Release-v1.4.1-emerald)](package.json)
 [![Next.js](https://img.shields.io/badge/Next.js-16.5-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue)](https://typescriptlang.org)
 
@@ -309,6 +309,10 @@ Contributions are welcome. Please see [CONTRIBUTING.md](CONTRIBUTING.md) for gui
 MIT License. See [LICENSE](LICENSE) for details.
 
 ## 🔧 Recent Changes
+
+### v1.4.1 (December 2026 Vendor Pricing & SDK Alignment)
+- **Dec 14, 2026 Vendor Pricing Alignment**: Updated `MODEL_PRICING` across OpenAI, Anthropic, Google Gemini, DeepSeek, xAI Grok, Mistral, Kimi, Qwen4, and replaced `muse-spark-1.3` with `muse-ember-1.1` across `types.ts`, Node SDK, and Python SDK.
+- **Demo & Example Calibration**: Aligned `demo-data.ts` step costs (removing `temperature` on `claude-sonnet-5-5`) and updated Python SDK examples to `gpt-6.2-sol` and `gpt-6.3-astra`.
 
 ### v1.4.0 (December 2026 Security, Model Horizon & UI Hardening)
 - **CVE & Dependency Cleanup**: Removed 5 unused packages (`better-sqlite3`, `express`, `http-proxy`, `uuid`, `ws`), upgraded `next` to `16.5.1` and `react` / `react-dom` to `19.3.1`, and verified zero `npm audit` vulnerabilities across root, `sdk/node`, and `vscode-extension`.

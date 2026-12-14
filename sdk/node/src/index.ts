@@ -291,7 +291,7 @@ export class AgentLens {
             else if (
               modelLower.includes('llama-4') ||
               modelLower.includes('llama4') ||
-              modelLower.includes('muse-spark')
+              modelLower.includes('muse-ember')
             ) provider = 'meta';
             else if (modelLower.includes('terra') || modelLower.includes('luna') || modelLower.includes('astra')) provider = 'openai';
 

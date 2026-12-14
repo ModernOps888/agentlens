@@ -341,7 +341,7 @@ class AgentLens:
         Usage:
             from openai import OpenAI
             client = lens.wrap_openai(OpenAI(), agent_name="MyAgent")
-            response = client.chat.completions.create(model="gpt-6-astra", messages=[...])
+            response = client.chat.completions.create(model="gpt-6.3-astra", messages=[...])
             # ^ This call is automatically traced in AgentLens!
         """
         lens = self
@@ -759,7 +759,7 @@ class AgentLens:
             litellm.callbacks = [callback]
 
             # Now every litellm.completion() call is traced regardless of provider
-            response = litellm.completion(model="gpt-6-astra", messages=[...])
+            response = litellm.completion(model="gpt-6.3-astra", messages=[...])
             response = litellm.completion(model="claude-sonnet-5-5", messages=[...])
             response = litellm.completion(model="ollama/llama3", messages=[...])
         """
@@ -1020,7 +1020,7 @@ def _detect_provider(model: str) -> str:
         return "deepseek"
     if "grok" in model_lower:
         return "xai"
-    if "llama-4" in model_lower or "llama4" in model_lower or "muse-spark" in model_lower:
+    if "llama-4" in model_lower or "llama4" in model_lower or "muse-ember" in model_lower:
         return "meta"
     if "llama" in model_lower or "mistral" in model_lower or "qwen" in model_lower:
         return "ollama"
