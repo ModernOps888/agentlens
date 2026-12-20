@@ -7,9 +7,52 @@ import { authorizeRead } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const VSCODE_WEBVIEW_ORIGIN_RE = /^vscode-webview:\/\/[a-zA-Z0-9._-]+$/;
+
+function getLoopbackWebviewCorsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get('origin')?.trim();
+  if (!origin || !VSCODE_WEBVIEW_ORIGIN_RE.test(origin)) {
+    return {};
+  }
+
+  let hostname = '';
+  try {
+    hostname = new URL(request.url).hostname.toLowerCase();
+  } catch {
+    return {};
+  }
+
+  if (!LOOPBACK_HOSTS.has(hostname)) {
+    return {};
+  }
+
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Vary': 'Origin',
+  };
+}
+
+export async function OPTIONS(request: Request) {
+  const corsHeaders = getLoopbackWebviewCorsHeaders(request);
+  if (Object.keys(corsHeaders).length === 0) {
+    return new Response(null, { status: 403 });
+  }
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...corsHeaders,
+      'Access-Control-Allow-Methods': 'GET, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, x-api-key, Cache-Control',
+    },
+  });
+}
+
 export async function GET(request: Request) {
   const authError = authorizeRead(request, { allowQueryParam: true });
   if (authError) return authError;
+
+  const corsHeaders = getLoopbackWebviewCorsHeaders(request);
 
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
@@ -67,6 +110,7 @@ export async function GET(request: Request) {
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no',
+      ...corsHeaders,
     },
   });
 }

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "modernops-agentlens"
+version = "1.4.1"
+description = "AgentLens Python SDK for tracing AI agents and framework adapters."
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = [
+    "requests>=2.28.0",
+]
+
+[project.optional-dependencies]
+async = [
+    "aiohttp>=3.8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["agentlens*"]

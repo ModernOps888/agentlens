@@ -41,19 +41,19 @@ export function activate(context: vscode.ExtensionContext) {
   statusBarItem.command = 'agentlens.openPanel';
   statusBarItem.show();
 
+  // Register tree data providers
+  const sessionsProvider = new SessionsTreeProvider();
+
+  vscode.window.registerTreeDataProvider('agentlens.sessions', sessionsProvider);
+
   // Register commands
   context.subscriptions.push(
-    vscode.commands.registerCommand('agentlens.openPanel', () => openPanel(context)),
+    vscode.commands.registerCommand('agentlens.openPanel', () => openPanel(context, sessionsProvider)),
     vscode.commands.registerCommand('agentlens.startCapture', () => startCapture()),
     vscode.commands.registerCommand('agentlens.stopCapture', () => stopCapture()),
     vscode.commands.registerCommand('agentlens.exportTrace', () => exportTrace()),
     vscode.commands.registerCommand('agentlens.connectServer', () => connectServer()),
   );
-
-  // Register tree data providers
-  const sessionsProvider = new SessionsTreeProvider();
-
-  vscode.window.registerTreeDataProvider('agentlens.sessions', sessionsProvider);
 
   // Auto-connect if configured
   const config = vscode.workspace.getConfiguration('agentlens');
@@ -62,7 +62,7 @@ export function activate(context: vscode.ExtensionContext) {
   }
 }
 
-function openPanel(context: vscode.ExtensionContext) {
+function openPanel(context: vscode.ExtensionContext, sessionsProvider?: SessionsTreeProvider) {
   const panel = vscode.window.createWebviewPanel(
     'agentlens',
     'AgentLens Debugger',
@@ -88,6 +88,8 @@ function openPanel(context: vscode.ExtensionContext) {
         } catch {
           // Ignore invalid URLs
         }
+      } else if (msg.command === 'newStep' || msg.command === 'newSession') {
+        sessionsProvider?.refresh();
       }
     },
     undefined,
@@ -205,7 +207,15 @@ function getWebviewContent(rawServerUrl: string): string {
 
     // Listen for SSE events
     try {
+      const statusEl = document.getElementById('status');
+      const setConnected = (connected) => {
+        if (!statusEl) return;
+        statusEl.className = connected ? 'status connected' : 'status disconnected';
+        statusEl.textContent = connected ? '● Connected' : '● Disconnected';
+      };
       const es = new EventSource(serverUrl + '/api/stream');
+      es.onopen = () => setConnected(true);
+      es.addEventListener('connected', () => setConnected(true));
       es.addEventListener('step:new', (e) => {
         const data = JSON.parse(e.data);
         vscode.postMessage({ command: 'newStep', data });
@@ -215,8 +225,7 @@ function getWebviewContent(rawServerUrl: string): string {
         vscode.postMessage({ command: 'newSession', data });
       });
       es.onerror = () => {
-        document.getElementById('status').className = 'status disconnected';
-        document.getElementById('status').textContent = '● Disconnected';
+        setConnected(false);
       };
     } catch (e) {
       console.warn('SSE connection failed:', e);
@@ -291,6 +300,13 @@ async function connectServer() {
 // ─── Tree Data Providers (Sidebar Panels) ───────────────────────────────────
 
 class SessionsTreeProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
+  private readonly _onDidChangeTreeData = new vscode.EventEmitter<vscode.TreeItem | undefined | void>();
+  readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
+
+  refresh(): void {
+    this._onDidChangeTreeData.fire();
+  }
+
   getTreeItem(element: vscode.TreeItem): vscode.TreeItem { return element; }
 
   async getChildren(): Promise<vscode.TreeItem[]> {

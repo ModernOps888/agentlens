@@ -1168,12 +1168,15 @@ export default function AgentLensApp() {
   const [showCompare, setShowCompare] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [shareStatus, setShareStatus] = useState<'idle' | 'sharing' | 'copied' | 'error'>('idle');
+  const [shareMessage, setShareMessage] = useState('');
   const [budgetLimit, setBudgetLimit] = useState(0.10);
   const [tokenLimit, setTokenLimit] = useState(10000);
   const [isLiveStreaming, setIsLiveStreaming] = useState(false);
   const [liveStreamIndex, setLiveStreamIndex] = useState(0);
   const playIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const liveStreamRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const shareTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Fetch live sessions on mount and subscribe to SSE stream
@@ -1294,6 +1297,7 @@ export default function AgentLensApp() {
     return () => {
       if (playIntervalRef.current) clearInterval(playIntervalRef.current);
       if (liveStreamRef.current) clearInterval(liveStreamRef.current);
+      if (shareTimeoutRef.current) clearTimeout(shareTimeoutRef.current);
     };
   }, []);
 
@@ -1394,6 +1398,57 @@ export default function AgentLensApp() {
     downloadBlob(JSON.stringify(otelTrace, null, 2), `agentlens-otel-${activeSession.id}.json`, 'application/json');
     setShowExportMenu(false);
   }, [activeSession, downloadBlob]);
+
+  // Share active session via /api/share and copy link to clipboard
+  const shareActiveSession = useCallback(async () => {
+    if (!activeSession || shareStatus === 'sharing') return;
+    if (shareTimeoutRef.current) {
+      clearTimeout(shareTimeoutRef.current);
+      shareTimeoutRef.current = null;
+    }
+
+    setShareStatus('sharing');
+    setShareMessage('Creating share link...');
+    try {
+      const resp = await fetch('/api/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: activeSession.id }),
+      });
+      const data = await resp.json() as { share_url?: string; error?: string };
+      if (!resp.ok || typeof data.share_url !== 'string') {
+        throw new Error(data.error || `HTTP ${resp.status}`);
+      }
+
+      const fullUrl = new URL(data.share_url, window.location.origin).toString();
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(fullUrl);
+      } else {
+        const tempInput = document.createElement('textarea');
+        tempInput.value = fullUrl;
+        tempInput.setAttribute('readonly', '');
+        tempInput.style.position = 'fixed';
+        tempInput.style.opacity = '0';
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        document.execCommand('copy');
+        document.body.removeChild(tempInput);
+      }
+
+      setShareStatus('copied');
+      setShareMessage(`Copied share link: ${fullUrl} (7-day TTL)`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to share session';
+      setShareStatus('error');
+      setShareMessage(`Share failed: ${msg}`);
+    } finally {
+      shareTimeoutRef.current = setTimeout(() => {
+        setShareStatus('idle');
+        setShareMessage('');
+        shareTimeoutRef.current = null;
+      }, 3000);
+    }
+  }, [activeSession, shareStatus]);
 
   // Live streaming simulation
   const startLiveStream = useCallback(() => {
@@ -1567,6 +1622,21 @@ export default function AgentLensApp() {
                 </div>
               </div>
             )}
+          </div>
+          <div
+            className="header-badge clickable"
+            style={{ cursor: activeSession ? 'pointer' : 'not-allowed', opacity: activeSession ? 1 : 0.5 }}
+            onClick={shareActiveSession}
+            id="share-session-btn"
+            title={shareMessage || 'Create a 7-day share link and copy to clipboard'}
+          >
+            {shareStatus === 'sharing'
+              ? '⏳ Sharing...'
+              : shareStatus === 'copied'
+                ? '✅ Link Copied'
+                : shareStatus === 'error'
+                  ? '⚠️ Share Failed'
+                  : '🔗 Share'}
           </div>
           <div
             className="header-badge clickable"

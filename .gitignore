@@ -43,6 +43,8 @@ next-env.d.ts
 # AgentLens persisted trace data
 .data/
 
-# Python bytecode
+# Python bytecode & packaging
 __pycache__/
 *.py[cod]
+*.egg-info/
+sdk/python/dist/

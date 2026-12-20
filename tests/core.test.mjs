@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -383,9 +385,13 @@ test('security and hygiene invariants across source, extension, config, and READ
   assert.ok(!extTs.includes('TimelineTreeProvider'), 'Dead TimelineTreeProvider stub should be removed');
 
   const nextCfg = readFileSync(join(ROOT, 'next.config.ts'), 'utf8');
-  assert.ok(nextCfg.includes('Content-Security-Policy') && nextCfg.includes('X-Frame-Options') && nextCfg.includes('nosniff'));
+  assert.ok(nextCfg.includes('Content-Security-Policy') && nextCfg.includes("frame-ancestors 'self' vscode-webview:") && !nextCfg.includes('X-Frame-Options') && nextCfg.includes('nosniff'));
 
   assert.ok(existsSync(join(ROOT, 'src/app/shared/[token]/page.tsx')), 'Missing /shared/[token]/page.tsx');
+  assert.ok(pageTsx.includes('/api/share') && pageTsx.includes('share-session-btn'), 'page.tsx must wire Share button to /api/share');
+
+  const dockerCompose = readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8');
+  assert.ok(dockerCompose.includes('127.0.0.1:3000:3000'), 'docker-compose.yml must bind AgentLens to loopback 127.0.0.1:3000:3000');
 
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
   assert.equal((readme.match(/\u2014/g) || []).length, 0, 'README.md must have zero em-dashes');
@@ -403,4 +409,122 @@ test('security and hygiene invariants across source, extension, config, and READ
   assert.ok(mcpEntry.includes(`SERVER_VERSION = '${pkg.version}'`), 'MCP SERVER_VERSION must match package.json');
   assert.ok(mcpEntry.includes('/api/sessions?mode=live'), 'MCP server must query /api/sessions?mode=live');
   assert.ok(!mcpEntry.includes("fetchJSON('/api/sessions')"), 'MCP server must not query unfiltered /api/sessions');
+});
+
+test('SSE /api/stream allows loopback vscode-webview CORS and blocks untrusted origins', async () => {
+  const prevKey = process.env.AGENTLENS_API_KEY;
+  try {
+    delete process.env.AGENTLENS_API_KEY;
+
+    const c1 = new AbortController();
+    const webviewRes = await streamRoute.GET(
+      new Request('http://localhost:3000/api/stream', {
+        headers: { Origin: 'vscode-webview://agentlens-panel-1' },
+        signal: c1.signal,
+      })
+    );
+    assert.equal(webviewRes.status, 200);
+    assert.equal(webviewRes.headers.get('access-control-allow-origin'), 'vscode-webview://agentlens-panel-1');
+    assert.equal(webviewRes.headers.get('vary'), 'Origin');
+    c1.abort();
+    await webviewRes.body?.cancel();
+
+    const preflightRes = await streamRoute.OPTIONS(
+      new Request('http://127.0.0.1:3000/api/stream', {
+        method: 'OPTIONS',
+        headers: { Origin: 'vscode-webview://agentlens-panel-1' },
+      })
+    );
+    assert.equal(preflightRes.status, 204);
+    assert.equal(preflightRes.headers.get('access-control-allow-origin'), 'vscode-webview://agentlens-panel-1');
+
+    const c2 = new AbortController();
+    const evilRes = await streamRoute.GET(
+      new Request('http://localhost:3000/api/stream', {
+        headers: { Origin: 'https://evil.example' },
+        signal: c2.signal,
+      })
+    );
+    assert.equal(evilRes.status, 200);
+    assert.equal(evilRes.headers.get('access-control-allow-origin'), null);
+    c2.abort();
+    await evilRes.body?.cancel();
+
+    const c3 = new AbortController();
+    const nonLoopbackRes = await streamRoute.GET(
+      new Request('http://10.0.0.5:3000/api/stream', {
+        headers: { Origin: 'vscode-webview://agentlens-panel-1' },
+        signal: c3.signal,
+      })
+    );
+    assert.equal(nonLoopbackRes.status, 200);
+    assert.equal(nonLoopbackRes.headers.get('access-control-allow-origin'), null);
+    c3.abort();
+    await nonLoopbackRes.body?.cancel();
+  } finally {
+    if (prevKey === undefined) delete process.env.AGENTLENS_API_KEY;
+    else process.env.AGENTLENS_API_KEY = prevKey;
+  }
+});
+
+test('Node SDK connectStream works natively via fetch SSE without EventSource global', async () => {
+  const sdkDistPath = join(ROOT, 'sdk/node/dist/index.js');
+  let AgentLens;
+  if (existsSync(sdkDistPath)) {
+    const require = createRequire(import.meta.url);
+    ({ AgentLens } = require(sdkDistPath));
+  } else {
+    ({ AgentLens } = await import(pathToFileURL(join(ROOT, 'sdk/node/src/index.ts')).href));
+  }
+
+  let receivedAuth = '';
+  const server = createServer((req, res) => {
+    if (req.url === '/api/stream') {
+      receivedAuth = String(req.headers.authorization || '');
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      res.write('event: connected\ndata: {"status":"connected"}\n\n');
+      res.write('event: step:new\ndata: {"step_id":"s1","agent":"Code');
+      setTimeout(() => {
+        res.write('Agent"}\n\nevent: session:end\ndata: {"session_id":"sess-1"}\n\n');
+        res.end();
+      }, 20);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+
+  try {
+    const events = [];
+    const lens = new AgentLens({
+      serverUrl: `http://127.0.0.1:${port}`,
+      apiKey: 'node-sdk-test-key',
+    });
+
+    const close = lens.connectStream((event, data) => {
+      events.push({ event, data });
+    });
+
+    const deadline = Date.now() + 2000;
+    while (events.length < 2 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    close();
+
+    assert.equal(receivedAuth, 'Bearer node-sdk-test-key');
+    assert.deepEqual(events, [
+      { event: 'step:new', data: { step_id: 's1', agent: 'CodeAgent' } },
+      { event: 'session:end', data: { session_id: 'sess-1' } },
+    ]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

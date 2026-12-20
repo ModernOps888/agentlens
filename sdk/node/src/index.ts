@@ -582,24 +582,87 @@ export class AgentLens {
 
   // ─── SSE Stream Connection ──────────────────────────────────────────
 
-  /** Subscribe to real-time trace events via SSE */
+  /** Subscribe to real-time trace events via SSE using native fetch streaming */
   connectStream(onEvent: (event: string, data: unknown) => void): () => void {
-    const eventSource = new EventSource(`${this.serverUrl}/api/stream`);
+    const controller = new AbortController();
+    const headers: Record<string, string> = { Accept: 'text/event-stream' };
+    if (this.apiKey) {
+      headers['Authorization'] = `Bearer ${this.apiKey}`;
+    }
 
-    eventSource.addEventListener('step:new', (e) => {
-      onEvent('step:new', JSON.parse(e.data));
-    });
-    eventSource.addEventListener('session:new', (e) => {
-      onEvent('session:new', JSON.parse(e.data));
-    });
-    eventSource.addEventListener('session:end', (e) => {
-      onEvent('session:end', JSON.parse(e.data));
-    });
-    eventSource.addEventListener('session:update', (e) => {
-      onEvent('session:update', JSON.parse(e.data));
-    });
+    const subscribedEvents = new Set(['step:new', 'session:new', 'session:end', 'session:update']);
 
-    return () => eventSource.close();
+    const dispatchBlock = (block: string) => {
+      let eventName = 'message';
+      const dataLines: string[] = [];
+
+      for (const rawLine of block.split(/\r?\n/)) {
+        if (!rawLine || rawLine.startsWith(':')) continue;
+        const colonIdx = rawLine.indexOf(':');
+        const field = colonIdx === -1 ? rawLine : rawLine.slice(0, colonIdx);
+        let value = colonIdx === -1 ? '' : rawLine.slice(colonIdx + 1);
+        if (value.startsWith(' ')) value = value.slice(1);
+
+        if (field === 'event') {
+          eventName = value;
+        } else if (field === 'data') {
+          dataLines.push(value);
+        }
+      }
+
+      if (dataLines.length === 0 || !subscribedEvents.has(eventName)) return;
+      const rawData = dataLines.join('\n');
+      try {
+        onEvent(eventName, JSON.parse(rawData));
+      } catch {
+        onEvent(eventName, rawData);
+      }
+    };
+
+    (async () => {
+      try {
+        const resp = await fetch(`${this.serverUrl}/api/stream`, {
+          method: 'GET',
+          headers,
+          signal: controller.signal,
+        });
+        if (!resp.ok || !resp.body) {
+          throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        try {
+          while (!controller.signal.aborted) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+
+            const blocks = buffer.split(/\r?\n\r?\n/);
+            buffer = blocks.pop() ?? '';
+            for (const block of blocks) {
+              if (block.trim()) dispatchBlock(block);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            dispatchBlock(buffer);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          console.warn(`AgentLens stream failed: ${err}`);
+        }
+      }
+    })();
+
+    return () => {
+      controller.abort();
+    };
   }
 
   /** Get the session ID */
