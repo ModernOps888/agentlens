@@ -517,7 +517,7 @@ class AgentLens:
         if hasattr(response, "usage") and response.usage:
             input_tokens = getattr(response.usage, "input_tokens", 0) or 0
             output_tokens = getattr(response.usage, "output_tokens", 0) or 0
-            # Include cache tokens if present (Anthropic prompt caching / extended thinking)
+            # Include cache tokens separately so server bills cache_read at 0.1x and cache_creation at 1.25x
             cache_read = getattr(response.usage, "cache_read_input_tokens", 0) or 0
             cache_creation = getattr(response.usage, "cache_creation_input_tokens", 0) or 0
             prompt_tokens = input_tokens + cache_read + cache_creation
@@ -526,6 +526,10 @@ class AgentLens:
                 "completion_tokens": output_tokens,
                 "total_tokens": prompt_tokens + output_tokens,
             }
+            if cache_read > 0:
+                tokens["cache_read_input_tokens"] = cache_read
+            if cache_creation > 0:
+                tokens["cache_creation_input_tokens"] = cache_creation
 
         # Detect tool use in response
         tool_calls = []

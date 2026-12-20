@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 import { demoSessions } from '@/lib/demo-data';
 import { traceStore } from '@/lib/trace-store';
+import { authorizeRead } from '@/lib/api-auth';
 
 export async function GET(request: Request) {
+  const authError = authorizeRead(request);
+  if (authError) return authError;
+
   const { searchParams } = new URL(request.url);
   const sessionId = searchParams.get('id');
   const mode = searchParams.get('mode'); // 'live' | 'demo' | 'all'

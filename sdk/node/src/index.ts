@@ -6,7 +6,7 @@
  *
  * @example
  * ```typescript
- * import { AgentLens } from 'agentlens-sdk';
+ * import { AgentLens } from './sdk/node/dist'; // Local install from this GitHub repo (do not install third-party 'agentlens-sdk' from npm)
  *
  * const lens = new AgentLens({ sessionName: 'My Pipeline' });
  *
@@ -44,6 +44,8 @@ interface TokenUsage {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 }
 
 interface LLMCallOptions {
@@ -407,12 +409,16 @@ export class AgentLens {
           let tokens: TokenUsage | undefined;
           const usage = response.usage as Record<string, number> | undefined;
           if (usage) {
-            const inputTokens = (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0);
+            const cacheRead = usage.cache_read_input_tokens || 0;
+            const cacheCreation = usage.cache_creation_input_tokens || 0;
+            const inputTokens = (usage.input_tokens || 0) + cacheRead + cacheCreation;
             const outputTokens = usage.output_tokens || 0;
             tokens = {
               prompt_tokens: inputTokens,
               completion_tokens: outputTokens,
               total_tokens: inputTokens + outputTokens,
+              ...(cacheRead > 0 ? { cache_read_input_tokens: cacheRead } : {}),
+              ...(cacheCreation > 0 ? { cache_creation_input_tokens: cacheCreation } : {}),
             };
           }
 

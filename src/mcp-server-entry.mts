@@ -31,13 +31,14 @@
 import * as readline from 'readline';
 
 const AGENTLENS_URL = (process.env.AGENTLENS_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const AGENTLENS_API_KEY = process.env.AGENTLENS_API_KEY?.trim();
 
-// ─── MCP Protocol Constants ──────────────────────────────────────────────
+// MCP Protocol Constants
 
 // Updated June 2026: MCP protocol version updated
 const PROTOCOL_VERSION = '2025-11-25';
 const SERVER_NAME = 'agentlens';
-const SERVER_VERSION = '1.4.0';
+const SERVER_VERSION = '1.4.1';
 
 // ─── Tool Definitions ────────────────────────────────────────────────────
 
@@ -126,7 +127,12 @@ const TOOLS = [
 // ─── HTTP Helpers ────────────────────────────────────────────────────────
 
 async function fetchJSON(path: string): Promise<unknown> {
+  const headers: Record<string, string> = {};
+  if (AGENTLENS_API_KEY) {
+    headers['Authorization'] = `Bearer ${AGENTLENS_API_KEY}`;
+  }
   const resp = await fetch(`${AGENTLENS_URL}${path}`, {
+    headers,
     signal: AbortSignal.timeout(10000),
   });
   if (!resp.ok) {
@@ -153,6 +159,7 @@ interface Session {
     agent_name: string;
     step_type: string;
     status: string;
+    provider?: string;
     model?: string;
     prompt?: string;
     response?: string;
@@ -168,7 +175,7 @@ interface Session {
 async function handleTool(name: string, args: Record<string, unknown>): Promise<string> {
   switch (name) {
     case 'agentlens_list_sessions': {
-      const sessions = await fetchJSON('/api/sessions') as Session[];
+      const sessions = await fetchJSON('/api/sessions?mode=live') as Session[];
       const limit = Math.min(Number(args.limit) || 10, 50);
       const summaries = sessions.slice(0, limit).map(s => ({
         id: s.id,
@@ -237,13 +244,14 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       if (args.query) params.set('q', String(args.query));
       if (args.agent) params.set('agent', String(args.agent));
       if (args.type) params.set('type', String(args.type));
+      params.set('mode', 'live');
       params.set('limit', String(Math.min(Number(args.limit) || 20, 100)));
       const results = await fetchJSON(`/api/search?${params.toString()}`);
       return JSON.stringify(results, null, 2);
     }
 
     case 'agentlens_get_anomalies': {
-      const sessions = await fetchJSON('/api/sessions') as Session[];
+      const sessions = await fetchJSON('/api/sessions?mode=live') as Session[];
       const limit = Math.min(Number(args.limit) || 10, 50);
       const anomalies: Array<Record<string, unknown>> = [];
 
@@ -268,7 +276,7 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
     }
 
     case 'agentlens_get_cost_summary': {
-      const sessions = await fetchJSON('/api/sessions') as Session[];
+      const sessions = await fetchJSON('/api/sessions?mode=live') as Session[];
       const limit = Math.min(Number(args.limit) || 10, 50);
 
       let totalCost = 0;
@@ -276,6 +284,7 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
       let totalSteps = 0;
       const byAgent: Record<string, { cost: number; tokens: number; steps: number }> = {};
       const byModel: Record<string, { cost: number; tokens: number; calls: number }> = {};
+      const byProvider: Record<string, { cost: number; tokens: number; calls: number }> = {};
 
       for (const session of sessions.slice(0, limit)) {
         totalCost += session.total_cost || 0;
@@ -297,6 +306,13 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
             byModel[step.model].tokens += step.tokens?.total_tokens || 0;
             byModel[step.model].calls += 1;
           }
+          if (step.cost?.total_cost) {
+            const providerKey = step.provider || 'unknown';
+            if (!byProvider[providerKey]) byProvider[providerKey] = { cost: 0, tokens: 0, calls: 0 };
+            byProvider[providerKey].cost += step.cost.total_cost;
+            byProvider[providerKey].tokens += step.tokens?.total_tokens || 0;
+            byProvider[providerKey].calls += 1;
+          }
         }
       }
 
@@ -313,6 +329,12 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
         })).sort((a, b) => parseFloat(b.cost.slice(1)) - parseFloat(a.cost.slice(1))),
         cost_by_model: Object.entries(byModel).map(([model, data]) => ({
           model,
+          cost: `$${data.cost.toFixed(4)}`,
+          tokens: data.tokens,
+          calls: data.calls,
+        })).sort((a, b) => parseFloat(b.cost.slice(1)) - parseFloat(a.cost.slice(1))),
+        cost_by_provider: Object.entries(byProvider).map(([provider, data]) => ({
+          provider,
           cost: `$${data.cost.toFixed(4)}`,
           tokens: data.tokens,
           calls: data.calls,

@@ -4,11 +4,14 @@
 
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';
-import { authorizeMutation, readJsonBodyWithLimit } from '@/lib/api-auth';
+import { authorizeMutation, authorizeRead, readJsonBodyWithLimit } from '@/lib/api-auth';
 
 const MAX_STORAGE_BYTES = 65_536; // 64 KiB
 
-export async function GET() {
+export async function GET(request: Request) {
+  const authError = authorizeRead(request);
+  if (authError) return authError;
+
   return NextResponse.json({
     config: traceStore.getConfig(),
     stats: traceStore.getStats(),

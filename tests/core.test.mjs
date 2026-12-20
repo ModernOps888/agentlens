@@ -1,11 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registerHooks } from 'node:module';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TEST_DATA_DIR = mkdtempSync(join(tmpdir(), 'agentlens-test-'));
+process.env.AGENTLENS_DATA_DIR = TEST_DATA_DIR;
+
+process.on('exit', () => {
+  try {
+    rmSync(TEST_DATA_DIR, { recursive: true, force: true });
+  } catch {
+    // Ignore cleanup errors on exit
+  }
+});
 
 // Resolve Next.js extensionless TS imports & '@/' alias for Node's native TS runner
 registerHooks({
@@ -41,8 +52,23 @@ const { demoSessions } = await import(
 const { traceStore } = await import(
   pathToFileURL(join(ROOT, 'src/lib/trace-store.ts')).href
 );
-const { authorizeMutation, readJsonBodyWithLimit } = await import(
+const { authorizeMutation, authorizeRead, readJsonBodyWithLimit } = await import(
   pathToFileURL(join(ROOT, 'src/lib/api-auth.ts')).href
+);
+const sessionsRoute = await import(
+  pathToFileURL(join(ROOT, 'src/app/api/sessions/route.ts')).href
+);
+const ingestRoute = await import(
+  pathToFileURL(join(ROOT, 'src/app/api/ingest/route.ts')).href
+);
+const searchRoute = await import(
+  pathToFileURL(join(ROOT, 'src/app/api/search/route.ts')).href
+);
+const streamRoute = await import(
+  pathToFileURL(join(ROOT, 'src/app/api/stream/route.ts')).href
+);
+const storageRoute = await import(
+  pathToFileURL(join(ROOT, 'src/app/api/storage/route.ts')).href
 );
 
 test('Dec 14 2026 frontier models exist in MODEL_PRICING and calculateCost returns 6-decimal accuracy', () => {
@@ -119,22 +145,37 @@ test('traceStore share tokens are cryptographic random with 7-day TTL and reject
   assert.ok(resolved);
   assert.equal(resolved.id, sessionId);
 
-  // Clean up test data
+  // Clean up test data (keep store alive for subsequent unit tests)
   traceStore.clear();
-  traceStore.destroy();
 });
 
-test('api-auth enforces optional AGENTLENS_API_KEY and payload size caps', async () => {
+test('api-auth enforces AGENTLENS_API_KEY on mutations/reads/SSE and blocks text/plain CSRF with 415', async () => {
   const prevKey = process.env.AGENTLENS_API_KEY;
   try {
     delete process.env.AGENTLENS_API_KEY;
-    const openReq = new Request('http://localhost/api/ingest', { method: 'POST', body: '{}' });
+    const openReq = new Request('http://localhost/api/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
     assert.equal(authorizeMutation(openReq), null);
+    assert.equal(authorizeRead(new Request('http://localhost/api/sessions')), null);
+
+    // Non-JSON Content-Type (e.g. text/plain simple-POST CSRF) must be rejected with 415
+    const csrfReq = new Request('http://localhost/api/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: '{"session_id":"csrf","agent_name":"evil"}',
+    });
+    const csrfRes = await readJsonBodyWithLimit(csrfReq, 1024);
+    assert.equal(csrfRes.ok, false);
+    if (!csrfRes.ok) {
+      assert.equal(csrfRes.response.status, 415);
+    }
 
     process.env.AGENTLENS_API_KEY = 'secret-test-key';
     const unauthReq = new Request('http://localhost/api/ingest', { method: 'POST', body: '{}' });
-    const unauthRes = authorizeMutation(unauthReq);
-    assert.equal(unauthRes?.status, 401);
+    assert.equal(authorizeMutation(unauthReq)?.status, 401);
 
     const authReq = new Request('http://localhost/api/ingest', {
       method: 'POST',
@@ -143,8 +184,69 @@ test('api-auth enforces optional AGENTLENS_API_KEY and payload size caps', async
     });
     assert.equal(authorizeMutation(authReq), null);
 
+    const xApiKeyMutationReq = new Request('http://localhost/api/ingest', {
+      method: 'POST',
+      headers: { 'x-api-key': 'secret-test-key' },
+      body: '{}',
+    });
+    assert.equal(authorizeMutation(xApiKeyMutationReq), null);
+
+    // Query param api_key must NOT authorize mutations or non-stream reads
+    assert.equal(
+      authorizeMutation(new Request('http://localhost/api/ingest?api_key=secret-test-key', { method: 'POST' }))?.status,
+      401
+    );
+    assert.equal(
+      authorizeRead(new Request('http://localhost/api/sessions?api_key=secret-test-key'))?.status,
+      401
+    );
+    assert.equal(
+      authorizeRead(new Request('http://localhost/api/stream?api_key=secret-test-key'), { allowQueryParam: true }),
+      null
+    );
+
+    // Verify all GET API route handlers enforce AGENTLENS_API_KEY
+    assert.equal((await sessionsRoute.GET(new Request('http://localhost/api/sessions'))).status, 401);
+    assert.equal((await ingestRoute.GET(new Request('http://localhost/api/ingest'))).status, 401);
+    assert.equal((await searchRoute.GET(new Request('http://localhost/api/search?q=test'))).status, 401);
+    assert.equal((await streamRoute.GET(new Request('http://localhost/api/stream'))).status, 401);
+    assert.equal((await storageRoute.GET(new Request('http://localhost/api/storage'))).status, 401);
+
+    assert.equal(
+      (await sessionsRoute.GET(new Request('http://localhost/api/sessions?mode=live', {
+        headers: { 'x-api-key': 'secret-test-key' },
+      }))).status,
+      200
+    );
+    assert.equal(
+      (await ingestRoute.GET(new Request('http://localhost/api/ingest', {
+        headers: { Authorization: 'Bearer secret-test-key' },
+      }))).status,
+      200
+    );
+    const liveSearchRes = await searchRoute.GET(new Request('http://localhost/api/search?mode=live', {
+      headers: { Authorization: 'Bearer secret-test-key' },
+    }));
+    assert.equal(liveSearchRes.status, 200);
+    const liveSearchBody = await liveSearchRes.json();
+    assert.equal(liveSearchBody.total, 0, 'mode=live search must not return synthetic demo sessions');
+    assert.equal(
+      (await storageRoute.GET(new Request('http://localhost/api/storage', {
+        headers: { Authorization: 'Bearer secret-test-key' },
+      }))).status,
+      200
+    );
+    const streamController = new AbortController();
+    const authedStreamRes = await streamRoute.GET(
+      new Request('http://localhost/api/stream?api_key=secret-test-key', { signal: streamController.signal })
+    );
+    assert.equal(authedStreamRes.status, 200);
+    streamController.abort();
+    await authedStreamRes.body?.cancel();
+
     const bigReq = new Request('http://localhost/api/ingest', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ data: 'x'.repeat(2048) }),
     });
     const limitRes = await readJsonBodyWithLimit(bigReq, 512);
@@ -156,6 +258,110 @@ test('api-auth enforces optional AGENTLENS_API_KEY and payload size caps', async
     if (prevKey === undefined) delete process.env.AGENTLENS_API_KEY;
     else process.env.AGENTLENS_API_KEY = prevKey;
   }
+});
+
+test('traceStore repeated_prompt detector catches llm_call -> tool_call -> llm_call loops', () => {
+  traceStore.clear();
+  const sessionId = 'loop-regression-' + Date.now();
+  const loopPrompt = 'Tests failed in src/auth/pkce.ts: verifier mismatch. Fix the PKCE verifier and re-run vitest.';
+
+  const step1 = traceStore.ingestStep({
+    session_id: sessionId,
+    session_name: 'Fix-Test-Fail Loop Regression',
+    agent_name: 'CodeAgent',
+    step_type: 'llm_call',
+    model: 'gpt-6.3-astra',
+    prompt: loopPrompt,
+    response: 'Patching pkce.ts now.',
+    tokens: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
+    duration_ms: 250,
+  });
+  assert.equal(step1.anomalies?.length ?? 0, 0);
+
+  // Intervening tool calls by the same agent (and an unrelated agent LLM call)
+  traceStore.ingestStep({
+    session_id: sessionId,
+    agent_name: 'CodeAgent',
+    step_type: 'tool_call',
+    tool_name: 'write_file',
+    tool_input: { path: 'src/auth/pkce.ts' },
+    duration_ms: 15,
+  });
+  traceStore.ingestStep({
+    session_id: sessionId,
+    agent_name: 'CodeAgent',
+    step_type: 'tool_call',
+    tool_name: 'run_tests',
+    status: 'error',
+    error_message: 'verifier mismatch',
+    duration_ms: 400,
+  });
+  traceStore.ingestStep({
+    session_id: sessionId,
+    agent_name: 'OtherAgent',
+    step_type: 'llm_call',
+    model: 'gpt-6.2-sol',
+    prompt: 'Summarize test output for dashboard.',
+    response: '1 failure in pkce.ts',
+    duration_ms: 100,
+  });
+
+  // Second llm_call by CodeAgent with the repeated prompt must trigger repeated_prompt
+  const step5 = traceStore.ingestStep({
+    session_id: sessionId,
+    agent_name: 'CodeAgent',
+    step_type: 'llm_call',
+    model: 'gpt-6.3-astra',
+    prompt: loopPrompt,
+    response: 'Retrying patch on pkce.ts.',
+    tokens: { prompt_tokens: 120, completion_tokens: 50, total_tokens: 170 },
+    duration_ms: 260,
+  });
+
+  const repeated = (step5.anomalies || []).find(a => a.type === 'repeated_prompt');
+  assert.ok(repeated, 'Expected repeated_prompt anomaly across intervening tool_call steps');
+  assert.equal(repeated.severity, 'warning');
+  traceStore.clear();
+});
+
+test('Anthropic cache_read_input_tokens billed at 0.1x and cache_creation_input_tokens at 1.25x', () => {
+  // 100 uncached + 100,000 cache_read + 100 output on claude-sonnet-5-5 ($2/$10 per 1M)
+  // Expected: base=0.0002 + cache_read=0.0200 + output=0.0010 = 0.0212 (not 0.2012)
+  const cachedCost = calculateCost('claude-sonnet-5-5', {
+    prompt_tokens: 100100,
+    completion_tokens: 100,
+    total_tokens: 100200,
+    cache_read_input_tokens: 100000,
+  });
+  assert.equal(cachedCost.input_cost, 0.0202);
+  assert.equal(cachedCost.output_cost, 0.001);
+  assert.equal(cachedCost.total_cost, 0.0212);
+
+  // Verify ingestStep preserves cache token fields and computes exact discounted cost
+  traceStore.clear();
+  const step = traceStore.ingestStep({
+    session_id: 'cache-billing-test',
+    agent_name: 'ClaudeAgent',
+    step_type: 'llm_call',
+    provider: 'anthropic',
+    model: 'claude-sonnet-5-5',
+    prompt: 'Cached prompt',
+    response: 'Cached answer',
+    tokens: {
+      prompt_tokens: 110100,
+      completion_tokens: 100,
+      total_tokens: 110200,
+      cache_read_input_tokens: 100000,
+      cache_creation_input_tokens: 10000,
+    },
+    duration_ms: 150,
+  });
+  // base=100 (0.0002) + cache_read=100000*0.1 (0.0200) + cache_create=10000*1.25 (0.0250) = 0.0452
+  assert.equal(step.cost?.input_cost, 0.0452);
+  assert.equal(step.cost?.output_cost, 0.001);
+  assert.equal(step.cost?.total_cost, 0.0462);
+  traceStore.clear();
+  traceStore.destroy();
 });
 
 test('security and hygiene invariants across source, extension, config, and README', () => {
@@ -186,4 +392,15 @@ test('security and hygiene invariants across source, extension, config, and READ
   assert.equal((readme.match(/\u2013/g) || []).length, 0, 'README.md must have zero en-dashes');
   assert.ok(!/\bSQLite\b/i.test(readme), 'README.md must not claim SQLite storage');
   assert.ok(!readme.includes('Proxy\n') && !readme.includes('Proxy   |'), 'README.md must not claim http-proxy architecture');
+  assert.ok(readme.includes('## Known Limitations'), 'README.md must include Known Limitations section');
+  assert.ok(!readme.includes('- [x] npm package (`agentlens-sdk`)'), 'README.md must not claim third-party agentlens-sdk npm package');
+
+  const nodeSdkPkg = JSON.parse(readFileSync(join(ROOT, 'sdk/node/package.json'), 'utf8'));
+  assert.equal(nodeSdkPkg.name, '@modernops888/agentlens-sdk');
+  assert.equal(nodeSdkPkg.private, true);
+
+  const mcpEntry = readFileSync(join(ROOT, 'src/mcp-server-entry.mts'), 'utf8');
+  assert.ok(mcpEntry.includes(`SERVER_VERSION = '${pkg.version}'`), 'MCP SERVER_VERSION must match package.json');
+  assert.ok(mcpEntry.includes('/api/sessions?mode=live'), 'MCP server must query /api/sessions?mode=live');
+  assert.ok(!mcpEntry.includes("fetchJSON('/api/sessions')"), 'MCP server must not query unfiltered /api/sessions');
 });

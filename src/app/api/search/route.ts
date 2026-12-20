@@ -6,9 +6,13 @@
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';
 import { demoSessions } from '@/lib/demo-data';
+import { authorizeRead } from '@/lib/api-auth';
 import type { TraceStep } from '@/lib/types';
 
 export async function GET(request: Request) {
+  const authError = authorizeRead(request);
+  if (authError) return authError;
+
   try {
     const { searchParams } = new URL(request.url);
     const query = searchParams.get('q') || '';
@@ -16,12 +20,17 @@ export async function GET(request: Request) {
     const typeFilter = searchParams.get('type') || '';
     const statusFilter = searchParams.get('status') || '';
     const sessionFilter = searchParams.get('session') || '';
+    const mode = searchParams.get('mode'); // 'live' | 'demo' | 'all'
     const parsedLimit = parseInt(searchParams.get('limit') || '50', 10);
     const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 50;
 
     const liveSessions = traceStore.getAllSessions();
     const liveIds = new Set(liveSessions.map(s => s.id));
-    const sessions = [...liveSessions, ...demoSessions.filter(s => !liveIds.has(s.id))];
+    const sessions = mode === 'live'
+      ? liveSessions
+      : mode === 'demo'
+        ? demoSessions
+        : [...liveSessions, ...demoSessions.filter(s => !liveIds.has(s.id))];
     const results: Array<{
       session_id: string;
       session_name: string;

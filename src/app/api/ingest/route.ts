@@ -4,7 +4,7 @@
 
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';
-import { authorizeMutation, readJsonBodyWithLimit } from '@/lib/api-auth';
+import { authorizeMutation, authorizeRead, readJsonBodyWithLimit } from '@/lib/api-auth';
 
 const MAX_INGEST_BYTES = 1_048_576; // 1 MiB
 
@@ -53,8 +53,11 @@ export async function POST(request: Request) {
   }
 }
 
-// GET /api/ingest — Returns all live sessions
-export async function GET() {
+// GET /api/ingest - Returns all live sessions
+export async function GET(request: Request) {
+  const authError = authorizeRead(request);
+  if (authError) return authError;
+
   const sessions = traceStore.getAllSessions();
   return NextResponse.json(sessions);
 }

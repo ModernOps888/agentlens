@@ -10,6 +10,8 @@ export interface TokenUsage {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 }
 
 export interface CostBreakdown {
@@ -259,9 +261,16 @@ export function resolveModelPricing(rawModel: string): { input: number; output: 
 
 export function calculateCost(model: string, tokens: TokenUsage): CostBreakdown {
   const pricing = resolveModelPricing(model);
-  const promptTokens = Number(tokens?.prompt_tokens) || 0;
-  const completionTokens = Number(tokens?.completion_tokens) || 0;
-  const input_cost = (promptTokens / 1_000_000) * pricing.input;
+  const promptTokens = Math.max(0, Number(tokens?.prompt_tokens) || 0);
+  const completionTokens = Math.max(0, Number(tokens?.completion_tokens) || 0);
+  const rawCacheRead = Math.max(0, Number(tokens?.cache_read_input_tokens) || 0);
+  const rawCacheCreation = Math.max(0, Number(tokens?.cache_creation_input_tokens) || 0);
+  // Bill Anthropic/prompt-cache read tokens at 0.1x and cache creation at 1.25x input rate
+  const cacheReadTokens = Math.min(rawCacheRead, promptTokens);
+  const cacheCreationTokens = Math.min(rawCacheCreation, Math.max(0, promptTokens - cacheReadTokens));
+  const baseInputTokens = Math.max(0, promptTokens - cacheReadTokens - cacheCreationTokens);
+  const effectiveInputTokens = baseInputTokens + cacheReadTokens * 0.1 + cacheCreationTokens * 1.25;
+  const input_cost = (effectiveInputTokens / 1_000_000) * pricing.input;
   const output_cost = (completionTokens / 1_000_000) * pricing.output;
   return {
     input_cost: Math.round(input_cost * 1_000_000) / 1_000_000,

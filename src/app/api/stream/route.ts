@@ -3,10 +3,14 @@
 // Clients connect and receive live step/session events as they arrive.
 
 import { traceStore } from '@/lib/trace-store';
+import { authorizeRead } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const authError = authorizeRead(request, { allowQueryParam: true });
+  if (authError) return authError;
+
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;

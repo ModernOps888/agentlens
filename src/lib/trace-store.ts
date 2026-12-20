@@ -28,7 +28,9 @@ const AGENT_COLORS = [
 ];
 
 // ─── Persistence Paths ──────────────────────────────────────────────────────
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.AGENTLENS_DATA_DIR
+  ? path.resolve(process.env.AGENTLENS_DATA_DIR)
+  : path.resolve(process.cwd(), '.data');
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
 
 export interface StorageConfig {
@@ -384,10 +386,18 @@ class TraceStore {
       const promptTokens = Number(raw.tokens.prompt_tokens) || 0;
       const completionTokens = Number(raw.tokens.completion_tokens) || 0;
       const totalTokens = Number(raw.tokens.total_tokens) || (promptTokens + completionTokens);
+      const cacheReadTokens = Number(raw.tokens.cache_read_input_tokens);
+      const cacheCreationTokens = Number(raw.tokens.cache_creation_input_tokens);
       normalizedTokens = {
         prompt_tokens: promptTokens,
         completion_tokens: completionTokens,
         total_tokens: totalTokens,
+        ...(Number.isFinite(cacheReadTokens) && cacheReadTokens > 0
+          ? { cache_read_input_tokens: cacheReadTokens }
+          : {}),
+        ...(Number.isFinite(cacheCreationTokens) && cacheCreationTokens > 0
+          ? { cache_creation_input_tokens: cacheCreationTokens }
+          : {}),
       };
     }
 
@@ -504,36 +514,45 @@ class TraceStore {
   }
 
   private detectAnomalies(session: TraceSession, step: TraceStep) {
-    // ─── Loop detection (works with AND without payloads) ─────────────
-    let prev: TraceStep | undefined;
-    for (let i = session.steps.length - 1; i >= 0; i--) {
-      if (session.steps[i].id !== step.id && session.steps[i].agent_name === step.agent_name) {
-        prev = session.steps[i];
-        break;
-      }
-    }
-
-    if (prev) {
-      let similarity = 0;
-
-      // Prefer full-text comparison when payloads are available
-      if (step.prompt && prev.prompt) {
-        similarity = this.textSimilarity(step.prompt, prev.prompt);
-      }
-      // Fall back to SimHash fingerprint comparison (works when storePayloads: false)
-      else if (step.promptFingerprint != null && prev.promptFingerprint != null) {
-        similarity = this.simHashSimilarity(step.promptFingerprint, prev.promptFingerprint);
+    // Loop detection (works with AND without payloads):
+    // Compare llm_call against the most recent previous llm_call of the same agent,
+    // skipping intervening tool_call or non-LLM steps so real fix->test->fail loops are caught.
+    if (step.step_type === 'llm_call' && (step.prompt || step.promptFingerprint != null)) {
+      let prev: TraceStep | undefined;
+      for (let i = session.steps.length - 1; i >= 0; i--) {
+        const candidate = session.steps[i];
+        if (
+          candidate.id !== step.id &&
+          candidate.agent_name === step.agent_name &&
+          candidate.step_type === 'llm_call'
+        ) {
+          prev = candidate;
+          break;
+        }
       }
 
-      if (similarity > 0.85) {
-        step.anomalies = step.anomalies || [];
-        step.anomalies.push({
-          type: 'repeated_prompt',
-          severity: 'warning',
-          message: `${(similarity * 100).toFixed(0)}% similar to previous prompt`,
-          details: 'Possible infinite loop detected',
-        });
-        session.anomaly_count++;
+      if (prev) {
+        let similarity = 0;
+
+        // Prefer full-text comparison when payloads are available
+        if (step.prompt && prev.prompt) {
+          similarity = this.textSimilarity(step.prompt, prev.prompt);
+        }
+        // Fall back to SimHash fingerprint comparison (works when storePayloads: false)
+        else if (step.promptFingerprint != null && prev.promptFingerprint != null) {
+          similarity = this.simHashSimilarity(step.promptFingerprint, prev.promptFingerprint);
+        }
+
+        if (similarity > 0.85) {
+          step.anomalies = step.anomalies || [];
+          step.anomalies.push({
+            type: 'repeated_prompt',
+            severity: 'warning',
+            message: `${(similarity * 100).toFixed(0)}% similar to previous prompt`,
+            details: 'Possible infinite loop detected',
+          });
+          session.anomaly_count++;
+        }
       }
     }
 

@@ -37,18 +37,19 @@
 
 ## ✨ Features
 
-### 🎬 Time-Travel Replay
-Scrub through your agent's entire execution timeline. Click any step to inspect the full prompt, response, tokens, cost, and decision rationale.
+### 🎬 Post-Hoc Timeline Replay & Stepper
+Scrub and step through your agent's captured execution timeline (read-only post-hoc inspection; does not pause live agents or fork/re-execute checkpoints). Click any step to inspect the full prompt, response, tokens, cost, and decision rationale.
 
 ### 💰 Cost Dashboard
-Real-time token and cost tracking per agent, per step, and per model so you know where your budget is going.
+Real-time token and cost tracking per agent, per step, and per model (including Anthropic `cache_read_input_tokens` at 0.1x and `cache_creation_input_tokens` at 1.25x input rate) so you know where your budget is going.
 
-### 🚨 Anomaly Detection
-Automatic detection of:
-- **Infinite loops**: Agent stuck in fix->test->fail cycles
-- **Token escalation**: Context window growing out of control
-- **Repeated prompts**: >85% Jaccard or SimHash similarity with previous prompts
-- **Empty responses**: Model returned nothing useful
+### 🚨 Anomaly Detection (Passive Heuristics)
+`TraceStore` automatically evaluates three passive heuristics on ingested steps:
+- **Repeated prompts (`repeated_prompt`)**: >85% Jaccard or SimHash similarity against the previous `llm_call` prompt from the same agent (skipping intervening tool calls to catch `llm_call -> tool_call -> llm_call` loops)
+- **High step cost (`high_cost`)**: Single-step cost exceeding `$0.05` (warning) or `$0.20` (critical)
+- **Empty responses (`empty_response`)**: `llm_call` step where the model returned an empty response
+
+*(Built-in demo traces also include illustrative `infinite_loop`, token escalation, and halt step examples for UI showcase purposes; live `TraceStore` is a passive observer and does not automatically halt running agents.)*
 
 ### 🔌 MCP Inspector
 Dedicated panel for Model Context Protocol tool invocations. See which MCP servers were called, with what parameters, and what they returned.
@@ -72,7 +73,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). The app ships with built-in demo data showing:
 1. **Successful workflow**: A 5-agent LinkedIn blog post pipeline (Orchestrator -> Researcher -> Writer -> Editor -> Publisher)
-2. **Failed workflow**: A coding agent caught in an infinite fix-test loop with automatic halt
+2. **Failed workflow (demo trace)**: An illustrative coding agent trace showing a fix-test loop scenario and simulated halt step
 
 ### 🔗 Connect Your Agents (Python SDK)
 
@@ -128,7 +129,9 @@ lens.trace_error(agent_name="Coder", error_message="Test failed: assertion error
 lens.end()  # Mark session complete
 ```
 
-> **Note:** Copy `sdk/python/agentlens.py` into your project or add it to your Python path. The SDK sends traces to `http://localhost:3000/api/ingest` by default. Set `AGENTLENS_API_KEY` on the server and pass `api_key=...` (or set `AGENTLENS_API_KEY` in your client environment) to require Bearer authentication on mutating API routes.
+> **Note (Install from GitHub Only):** Copy `sdk/python/agentlens.py` into your project or add `sdk/python` to your Python path (and build `sdk/node` locally from this repository for Node/TypeScript). Do **not** run `pip install agentlens`, `pip install agentlens-sdk`, or `npm install agentlens-sdk`: those unscoped package names on PyPI and npm belong to unrelated third-party projects.
+>
+> **Auth & Security:** The SDK sends traces to `http://localhost:3000/api/ingest` by default. Set `AGENTLENS_API_KEY` on the server and pass `api_key=...` (or set `AGENTLENS_API_KEY` in your client/MCP environment) to require `Authorization: Bearer <key>` or `x-api-key` authentication on both read (`GET`) and write (`POST`) API routes (`/api/stream` also supports `?api_key=` for browser `EventSource`). All JSON `POST` routes require `Content-Type: application/json`.
 
 ### 🛠️ REST API (any language)
 
@@ -228,7 +231,7 @@ AgentLens exposes an MCP server so IDE agents (Antigravity, Claude Code, Cursor,
     "agentlens": {
       "command": "node",
       "args": ["path/to/agentlens/src/mcp-server-entry.mts"],
-      "env": { "AGENTLENS_URL": "http://127.0.0.1:3000" }
+      "env": { "AGENTLENS_URL": "http://127.0.0.1:3000", "AGENTLENS_API_KEY": "" }
     }
   }
 }
@@ -263,7 +266,7 @@ docker-compose up
 
 - **Debug failing agents**: See where and why an agent went wrong
 - **Optimize costs**: Find expensive agents and reduce token usage
-- **Detect loops**: Catch infinite fix->test->fail cycles before they burn your budget
+- **Detect loops**: Spot repeated-prompt loops across tool calls before they burn your budget
 - **Compare runs**: Diff successful vs failed executions side-by-side
 - **Audit workflows**: Full trace of every decision for compliance and review
 - **Demo & showcase**: Clean UI for presenting your agent architecture
@@ -284,7 +287,7 @@ docker-compose up
 - [x] LangGraph / CrewAI / AutoGen framework adapters ✅
 - [x] Team collaboration (cryptographic share links with 7-day TTL) ✅
 - [x] VS Code extension ✅
-- [x] npm package (`agentlens-sdk`) ✅
+- [ ] Public npm / PyPI SDK distribution (install locally from this GitHub repo via `sdk/node` and `sdk/python`; do **not** install unrelated third-party `agentlens-sdk` on npm or `agentlens` / `agentlens-sdk` on PyPI)
 - [x] Anthropic (Claude) auto-tracing ✅
 - [x] Google (Gemini `google-genai`) auto-tracing ✅
 - [x] Ollama local LLM tracing ✅
@@ -295,6 +298,16 @@ docker-compose up
 - [x] Cross-session search API ✅
 - [x] Docker & docker-compose ✅
 - [x] Async Python SDK (aiohttp) ✅
+
+---
+
+## Known Limitations
+
+- **Post-Hoc Timeline Stepping (Read-Only):** AgentLens records completed trace steps and lets you scrub, filter, diff, and step through the captured timeline in the UI. It does not snapshot Python/Node interpreter state, pause live agents at breakpoints, or fork/re-execute LLM calls from an intermediate step.
+- **Passive Anomaly Heuristics (No Automatic Agent Halting):** `TraceStore` actively flags `repeated_prompt` (>85% Jaccard/SimHash similarity against the previous `llm_call` from the same agent), `high_cost` (>$0.05 warning / >$0.20 critical), and `empty_response`. AgentLens is a passive observer and does not automatically terminate running agents; `infinite_loop`, token escalation, and halt steps in the built-in failed demo session are illustrative UI examples only.
+- **Third-Party Registry Name Collisions:** Unscoped `agentlens-sdk` on npm and `agentlens` / `agentlens-sdk` on PyPI are owned by unrelated third parties. Always install the Node (`sdk/node`) and Python (`sdk/python`) SDKs directly from this GitHub repository (`git clone` or local path).
+- **Local-First Single-Node Storage:** Traces persist to a local JSON file (`.data/sessions.json`, configurable via `AGENTLENS_DATA_DIR`) with configurable TTL (default 24h), session cap (default 100), step cap (default 500), and payload truncation (default 2,000 chars). Designed for local development and single-instance inspection, not multi-writer clusters.
+- **Network Exposure & Auth:** When running beyond `127.0.0.1`, always configure `AGENTLENS_API_KEY` so all read, stream, and write API routes require authentication, as trace payloads can contain raw prompts, system instructions, and tool outputs.
 
 ---
 
@@ -339,6 +352,6 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 ## Interactive Live Showcase & Infinity Tech Stack Ecosystem
 
-- **AgentLens Interactive Live Showcase & Time-Travel Replay Simulator:** [https://infinitytechstack.uk/agentlens](https://infinitytechstack.uk/agentlens)
+- **AgentLens Interactive Live Showcase & Timeline Replay Simulator:** [https://infinitytechstack.uk/agentlens](https://infinitytechstack.uk/agentlens)
 - **Companion MCP Gateway & Bridge:** [MCPlex Gateway](https://infinitytechstack.uk/mcplex) · [PulseBridge IDE Companion](https://infinitytechstack.uk/pulsebridge) · [CostForge LLM FinOps](https://infinitytechstack.uk/api-calculator)
 - **Free Companion Courses:** [AI Agents Academy](https://infinitytechstack.uk/agents-academy) · [MCP Academy](https://infinitytechstack.uk/mcp)
