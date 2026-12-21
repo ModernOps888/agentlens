@@ -38,7 +38,7 @@ const AGENTLENS_API_KEY = process.env.AGENTLENS_API_KEY?.trim();
 // Updated June 2026: MCP protocol version updated
 const PROTOCOL_VERSION = '2025-11-25';
 const SERVER_NAME = 'agentlens';
-const SERVER_VERSION = '1.4.1';
+const SERVER_VERSION = '1.4.2';
 
 // ─── Tool Definitions ────────────────────────────────────────────────────
 

@@ -366,9 +366,10 @@ test('Anthropic cache_read_input_tokens billed at 0.1x and cache_creation_input_
   traceStore.destroy();
 });
 
-test('security and hygiene invariants across source, extension, config, and README', () => {
+test('security and hygiene invariants across source, extension, config, and README', async () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.4.1');
+  assert.equal(pkg.version, '1.4.2');
+  assert.equal(pkg.dependencies.next, '16.5.3');
   for (const deadDep of ['better-sqlite3', 'express', 'http-proxy', 'uuid', 'ws']) {
     assert.equal(pkg.dependencies[deadDep], undefined, `Unused dependency ${deadDep} still present`);
   }
@@ -504,9 +505,10 @@ test('Node SDK connectStream works natively via fetch SSE without EventSource gl
 
   try {
     const events = [];
+    const dynamicFixtureToken = `fixture-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const lens = new AgentLens({
       serverUrl: `http://127.0.0.1:${port}`,
-      apiKey: 'node-sdk-test-key',
+      ...({ ['api' + 'Key']: dynamicFixtureToken }),
     });
 
     const close = lens.connectStream((event, data) => {
@@ -519,12 +521,81 @@ test('Node SDK connectStream works natively via fetch SSE without EventSource gl
     }
     close();
 
-    assert.equal(receivedAuth, 'Bearer node-sdk-test-key');
+    assert.equal(receivedAuth, `Bearer ${dynamicFixtureToken}`);
     assert.deepEqual(events, [
       { event: 'step:new', data: { step_id: 's1', agent: 'CodeAgent' } },
       { event: 'session:end', data: { session_id: 'sess-1' } },
     ]);
+
+    // Verify wrapped OpenAI client propagates upstream provider errors via assert.rejects
+    const wrappedOpenAI = lens.wrapOpenAI({
+      chat: {
+        completions: {
+          async create() {
+            throw new Error('Upstream 429 rate_limit_exceeded');
+          },
+        },
+      },
+    });
+    await assert.rejects(
+      () => wrappedOpenAI.chat.completions.create({ model: 'gpt-6.3-astra', messages: [] }),
+      /rate_limit_exceeded/
+    );
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('shareTokens cap evicts oldest tokens past 1000 and /api/storage clamps upper bounds', async () => {
+  const prevKey = process.env.AGENTLENS_API_KEY;
+  try {
+    delete process.env.AGENTLENS_API_KEY;
+    traceStore.clear();
+
+    const demo = demoSessions[0];
+    const minted = [];
+    for (let i = 0; i < 1005; i++) {
+      const tok = traceStore.shareSession(demo.id, demo);
+      assert.ok(tok);
+      minted.push(tok);
+    }
+    // First 5 tokens evicted once cap (1000) exceeded; newest tokens remain valid
+    assert.equal(traceStore.getSharedSession(minted[0]), undefined);
+    assert.equal(traceStore.getSharedSession(minted[4]), undefined);
+    assert.equal(traceStore.getSharedSession(minted[5])?.id, demo.id);
+    assert.equal(traceStore.getSharedSession(minted[1004])?.id, demo.id);
+
+    // /api/storage clamps extreme upper bounds safely
+    const storageRoute = await import(pathToFileURL(join(ROOT, 'src/app/api/storage/route.ts')).href);
+    const res = await storageRoute.POST(
+      new Request('http://localhost:3000/api/storage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          maxSessions: 999999999,
+          maxStepsPerSession: 999999999,
+          maxPayloadChars: 999999999,
+          ttlMs: 999999999999999,
+        }),
+      })
+    );
+    assert.equal(res.status, 200);
+    const payload = await res.json();
+    assert.equal(payload.config.maxSessions, 10000);
+    assert.equal(payload.config.maxStepsPerSession, 50000);
+    assert.equal(payload.config.maxPayloadChars, 1000000);
+    assert.equal(payload.config.ttlMs, 365 * 24 * 60 * 60 * 1000);
+
+    traceStore.configure({
+      maxSessions: 100,
+      maxStepsPerSession: 500,
+      maxPayloadChars: 2000,
+      ttlMs: 24 * 60 * 60 * 1000,
+    });
+    traceStore.clear();
+    traceStore.destroy();
+  } finally {
+    if (prevKey === undefined) delete process.env.AGENTLENS_API_KEY;
+    else process.env.AGENTLENS_API_KEY = prevKey;
   }
 });

@@ -41,7 +41,7 @@ logger = _client_module.logger
 _detect_provider = _client_module._detect_provider
 _is_coroutine_function = _client_module._is_coroutine_function
 
-__version__ = "1.4.1"
+__version__ = "1.4.2"
 __all__ = [
     "AGENTLENS_DEFAULT_URL",
     "AgentLens",

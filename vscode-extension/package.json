@@ -1,8 +1,8 @@
 {
   "name": "agentlens-vscode",
-  "displayName": "AgentLens — AI Agent Debugger",
+  "displayName": "AgentLens - AI Agent Debugger",
   "description": "Visual time-travel debugger for AI agent workflows. Inspect LLM calls, trace costs, and detect anomalies directly in VS Code.",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "publisher": "ModernOps888",
   "repository": {
     "type": "git",

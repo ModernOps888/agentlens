@@ -17,7 +17,7 @@ function sanitizeServerUrl(raw: unknown): string {
       return (parsed.origin + parsed.pathname).replace(/\/+$/, '');
     }
   } catch {
-    // Fallback to default localhost URL
+    return 'http://localhost:3000';
   }
   return 'http://localhost:3000';
 }
@@ -85,8 +85,8 @@ function openPanel(context: vscode.ExtensionContext, sessionsProvider?: Sessions
           if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
             vscode.env.openExternal(vscode.Uri.parse(parsed.toString()));
           }
-        } catch {
-          // Ignore invalid URLs
+        } catch (err) {
+          console.warn('[AgentLens] Rejected invalid external URL:', err);
         }
       } else if (msg.command === 'newStep' || msg.command === 'newSession') {
         sessionsProvider?.refresh();

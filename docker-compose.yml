@@ -1,4 +1,4 @@
-# ─── AgentLens + MCPlex — The Superman Duo ──────────────────────────────
+# ─── AgentLens + MCPlex - The Companion Stack ────────────────────────────
 # Run both services together. MCPlex auto-forwards events to AgentLens.
 #
 # Usage:
@@ -31,7 +31,7 @@ services:
       - "3100:3100"
       - "9090:9090"
     environment:
-      # Enable the AgentLens bridge — events flow automatically
+      # Enable the AgentLens bridge - events flow automatically
       AGENTLENS_URL: "http://agentlens:3000/api/ingest"
     depends_on:
       agentlens:

@@ -17,7 +17,7 @@ function extractApiKey(request: Request, allowQueryParam: boolean): string | nul
       const queryKey = new URL(request.url).searchParams.get('api_key')?.trim();
       if (queryKey) return queryKey;
     } catch {
-      // Ignore malformed URL and fall through to unauthorized
+      return null;
     }
   }
 

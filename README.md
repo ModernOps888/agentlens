@@ -1,14 +1,14 @@
 <div align="center">
 
-# 🔍 AgentLens (v1.4.1)
+# 🔍 AgentLens (v1.4.2)
 
 ### AI Agent Debugger & Replay Inspector
 
 **Chrome DevTools for AI Agents.** Capture, replay, and inspect every LLM call, tool invocation, and decision in your multi-agent workflows.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/Release-v1.4.1-emerald)](package.json)
-[![Next.js](https://img.shields.io/badge/Next.js-16.5-black)](https://nextjs.org)
+[![Release](https://img.shields.io/badge/Release-v1.4.2-emerald)](package.json)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5.3-black)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue)](https://typescriptlang.org)
 
 ---
@@ -322,6 +322,11 @@ Contributions are welcome. Please see [CONTRIBUTING.md](CONTRIBUTING.md) for gui
 MIT License. See [LICENSE](LICENSE) for details.
 
 ## 🔧 Recent Changes
+
+### v1.4.2 (Next.js 16.5.3 Security Release, Read/SSE Auth, SDK & Webview Hardening)
+- **Next.js 16.5.3 & OSV Dependency Remediation**: Upgraded `next` and `eslint-config-next` to `16.5.3` (`0` npm audit vulnerabilities across root, `sdk/node`, and `vscode-extension`), raised Python SDK dependency floors to `requests>=2.34.2` and `aiohttp>=3.14.5`, enabled GitHub Private Vulnerability Reporting, and added [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
+- **Read/SSE Auth, CSRF & Storage Bounds**: Extended `AGENTLENS_API_KEY` verification to read and SSE routes (`authorizeRead`), blocked non-JSON POST CSRF with `415`, capped `TraceStore` share tokens at `1,000` with `0700`/`0600` disk permissions, and clamped upper bounds on `POST /api/storage`.
+- **SDKs, VS Code Webview, Cache Billing & UI Share Flow**: Enabled loopback `vscode-webview://` SSE CORS and CSP `frame-ancestors`, packaged `sdk/python` for editable install, implemented native `fetch` SSE in the Node SDK, wired the UI Share button to `/api/share`, billed Anthropic cache tokens accurately (`0.1x` read / `1.25x` creation), and scoped MCP queries to `?mode=live`.
 
 ### v1.4.1 (December 2026 Vendor Pricing & SDK Alignment)
 - **Dec 14, 2026 Vendor Pricing Alignment**: Updated `MODEL_PRICING` across OpenAI, Anthropic, Google Gemini, DeepSeek, xAI Grok, Mistral, Kimi, Qwen4, and replaced `muse-spark-1.3` with `muse-ember-1.1` across `types.ts`, Node SDK, and Python SDK.

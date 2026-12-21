@@ -30,23 +30,28 @@ export async function POST(request: Request) {
     // Validate and apply config updates
     const updates: Record<string, unknown> = {};
 
+    const MAX_TTL_MS = 365 * 24 * 60 * 60 * 1000; // 365 days
+    const MAX_SESSIONS_CAP = 10_000;
+    const MAX_STEPS_CAP = 50_000;
+    const MAX_PAYLOAD_CHARS_CAP = 1_000_000;
+
     if (typeof body.samplingRate === 'number' && Number.isFinite(body.samplingRate)) {
       updates.samplingRate = Math.max(0, Math.min(1, body.samplingRate));
     }
     if (typeof body.ttlMs === 'number' && Number.isFinite(body.ttlMs)) {
-      updates.ttlMs = Math.max(0, body.ttlMs);
+      updates.ttlMs = Math.max(0, Math.min(MAX_TTL_MS, Math.floor(body.ttlMs)));
     }
     if (typeof body.maxSessions === 'number' && Number.isFinite(body.maxSessions)) {
-      updates.maxSessions = Math.max(0, Math.floor(body.maxSessions));
+      updates.maxSessions = Math.max(0, Math.min(MAX_SESSIONS_CAP, Math.floor(body.maxSessions)));
     }
     if (typeof body.maxStepsPerSession === 'number' && Number.isFinite(body.maxStepsPerSession)) {
-      updates.maxStepsPerSession = Math.max(0, Math.floor(body.maxStepsPerSession));
+      updates.maxStepsPerSession = Math.max(0, Math.min(MAX_STEPS_CAP, Math.floor(body.maxStepsPerSession)));
     }
     if (typeof body.storePayloads === 'boolean') {
       updates.storePayloads = body.storePayloads;
     }
     if (typeof body.maxPayloadChars === 'number' && Number.isFinite(body.maxPayloadChars)) {
-      updates.maxPayloadChars = Math.max(0, Math.floor(body.maxPayloadChars));
+      updates.maxPayloadChars = Math.max(0, Math.min(MAX_PAYLOAD_CHARS_CAP, Math.floor(body.maxPayloadChars)));
     }
 
     traceStore.configure(updates);

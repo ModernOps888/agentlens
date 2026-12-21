@@ -9,6 +9,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 const SHARE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const MAX_SHARE_TOKENS = 1000;
 
 interface ShareTokenEntry {
   sessionId: string;
@@ -159,7 +160,7 @@ class TraceStore {
   private persistToDisk() {
     try {
       if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
       }
 
       const data = {
@@ -170,9 +171,9 @@ class TraceStore {
         savedAt: new Date().toISOString(),
       };
 
-      // Atomic write: write to temp file then rename
+      // Atomic write with owner-only permissions (0600 on POSIX)
       const tmpFile = SESSIONS_FILE + '.tmp';
-      fs.writeFileSync(tmpFile, JSON.stringify(data), 'utf-8');
+      fs.writeFileSync(tmpFile, JSON.stringify(data), { encoding: 'utf-8', mode: 0o600 });
       fs.renameSync(tmpFile, SESSIONS_FILE);
     } catch (err) {
       console.error('[AgentLens] Failed to persist to disk:', err);
@@ -658,6 +659,20 @@ class TraceStore {
     const live = this.sessions.get(sessionId);
     const target = live || (fallbackSession && fallbackSession.id === sessionId ? fallbackSession : undefined);
     if (!target) return null;
+
+    if (this.shareTokens.size >= MAX_SHARE_TOKENS) {
+      const now = Date.now();
+      for (const [existingToken, entry] of this.shareTokens) {
+        if (now > entry.expiresAt) {
+          this.shareTokens.delete(existingToken);
+        }
+      }
+      while (this.shareTokens.size >= MAX_SHARE_TOKENS) {
+        const oldestKey = this.shareTokens.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.shareTokens.delete(oldestKey);
+      }
+    }
 
     const token = randomBytes(24).toString('base64url');
     this.shareTokens.set(token, {
