@@ -355,6 +355,12 @@ MIT License. See [LICENSE](LICENSE) for details.
 
 ---
 
+## Security
+
+Please report suspected vulnerabilities privately via [GitHub Private Vulnerability Reporting](https://github.com/ModernOps888/agentlens/security/advisories/new) rather than public issues. Supported versions and local ingest/dashboard boundaries are documented in [SECURITY.md](SECURITY.md).
+
+---
+
 ## Interactive Live Showcase & Infinity Tech Stack Ecosystem
 
 - **AgentLens Interactive Live Showcase & Timeline Replay Simulator:** [https://infinitytechstack.uk/agentlens](https://infinitytechstack.uk/agentlens)
