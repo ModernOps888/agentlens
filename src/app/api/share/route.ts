@@ -1,6 +1,6 @@
 // ─── Team Collaboration API ─────────────────────────────────────────────────
-// POST /api/share — Generate a shareable link for a session
-// GET  /api/share?token=xxx — Retrieve a shared session
+// POST /api/share - Generate a shareable link for a session
+// GET  /api/share?token=xxx - Retrieve a shared session
 
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';

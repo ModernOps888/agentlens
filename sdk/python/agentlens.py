@@ -1,5 +1,5 @@
 """
-AgentLens Python SDK — Trace your AI agents in 2 lines of code.
+AgentLens Python SDK - Trace your AI agents in 2 lines of code.
 
 Supports: OpenAI, Anthropic (Claude), Google (Gemini), Ollama, LiteLLM,
 and any custom provider via manual tracing.
@@ -61,7 +61,7 @@ try:
 except ImportError:
     requests = None  # type: ignore
 
-# Optional async support — users don't need aiohttp unless they use async methods
+# Optional async support - users don't need aiohttp unless they use async methods
 try:
     import aiohttp
 
@@ -78,7 +78,7 @@ class AgentLens:
     """Lightweight trace client for AgentLens.
 
     Thread-safe and re-entrant. Each instance represents one trace session.
-    All network calls are fire-and-forget with a 5s timeout — they never
+    All network calls are fire-and-forget with a 5s timeout - they never
     block your agent's critical path.
     """
 
@@ -747,7 +747,7 @@ class AgentLens:
             response = ollama.generate(model="codellama", prompt="Write a function")
             # ^ Also traced!
 
-        Does NOT require the `ollama` Python package — uses raw HTTP.
+        Does NOT require the `ollama` Python package - uses raw HTTP.
         """
         return OllamaTraced(self, base_url, agent_name)
 
@@ -788,7 +788,7 @@ class AgentLens:
 class OllamaTraced:
     """Lightweight Ollama HTTP client with automatic AgentLens tracing.
 
-    Uses raw HTTP requests — does NOT depend on the `ollama` Python package.
+    Uses raw HTTP requests - does NOT depend on the `ollama` Python package.
     """
 
     def __init__(self, lens: AgentLens, base_url: str, agent_name: str):

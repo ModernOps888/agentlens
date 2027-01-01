@@ -972,7 +972,7 @@ function BudgetAlerts({
           <div className="data-kv-row">
             <span className="data-kv-key">Top Spender</span>
             <span className="data-kv-value" style={{ color: hotAgent?.color || 'var(--text-secondary)' }}>
-              {hotAgent ? `${hotAgent.name} (${formatCost(hotAgent.total_cost)})` : '—'}
+              {hotAgent ? `${hotAgent.name} (${formatCost(hotAgent.total_cost)})` : '--'}
             </span>
           </div>
         </div>
@@ -1087,7 +1087,7 @@ function CompareView({
                     {ls.status === 'error' && <span className="compare-step-error">✕</span>}
                     {ls.anomalies && ls.anomalies.length > 0 && <span className="compare-step-anomaly">⚠️ {ls.anomalies.length}</span>}
                   </>
-                ) : <span className="compare-step-empty">—</span>}
+                ) : <span className="compare-step-empty">--</span>}
               </div>
               <div className="compare-step-cell">
                 {rs ? (
@@ -1107,7 +1107,7 @@ function CompareView({
                     {rs.status === 'error' && <span className="compare-step-error">✕</span>}
                     {rs.anomalies && rs.anomalies.length > 0 && <span className="compare-step-anomaly">⚠️ {rs.anomalies.length}</span>}
                   </>
-                ) : <span className="compare-step-empty">—</span>}
+                ) : <span className="compare-step-empty">--</span>}
               </div>
             </div>
           );
@@ -1191,8 +1191,8 @@ export default function AgentLensApp() {
           const demoIds = new Set(demoSessions.map(d => d.id));
           setHasLiveSessions(all.some(s => !demoIds.has(s.id)));
         }
-      } catch {
-        // Offline or dev reload
+      } catch (err) {
+        console.debug('[AgentLens] Session poll unavailable:', err);
       }
     };
 
@@ -1205,8 +1205,8 @@ export default function AgentLensApp() {
       es.addEventListener('step:new', () => { refreshSessions(); });
       es.addEventListener('session:update', () => { refreshSessions(); });
       es.addEventListener('session:end', () => { refreshSessions(); });
-    } catch {
-      // Ignore SSE errors when offline
+    } catch (err) {
+      console.debug('[AgentLens] SSE stream unavailable:', err);
     }
 
     return () => {

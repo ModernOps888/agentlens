@@ -74,7 +74,7 @@ export interface TraceStep {
 
   /** SimHash fingerprint of the prompt, computed pre-truncation.
    *  Used for loop detection when storePayloads is false.
-   *  32-bit locality-sensitive hash — similar texts produce similar hashes. */
+   *  32-bit locality-sensitive hash - similar texts produce similar hashes. */
   promptFingerprint?: number;
 }
 
@@ -170,7 +170,7 @@ export const MODEL_PRICING: Record<string, { input: number; output: number }> = 
   'gemini-4.0-neon': { input: 3.00, output: 15.00 },
   'gemini-4-hydrogen': { input: 1.50, output: 7.50 },
   'gemini-4.0-hydrogen': { input: 1.50, output: 7.50 },
-  // Retiring Dec 15, 2026: migrate defaults to gemini-4-carbon or gemini-4-neon
+  // Retired Dec 15, 2026 (kept for historical trace cost replay; migrate defaults to gemini-4-carbon or gemini-4-neon)
   'gemini-4-argon': { input: 4.00, output: 20.00 },
   'gemini-4.0-argon': { input: 4.00, output: 20.00 },
   'gemini-3-8-pro': { input: 1.25, output: 10.00 },

@@ -5,6 +5,16 @@ All notable changes to AgentLens are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.3] - 2027-01-01
+
+### Security
+- **Dependency Advisory Remediation (`package-lock.json`)**: Resolved transitive `minimatch` and `@isaacs/nonrecursive-glob-match` DoS/memory-retention advisories (`GHSA-p9q2-3w37-w9wr`, `GHSA-69rp-mmxg-f33g`, `GHSA-x3pc-7mcg-p4r2`; `0` `npm audit` vulnerabilities across root, `sdk/node`, and `vscode-extension`).
+- **VS Code Webview Nonce Content-Security-Policy (`vscode-extension/src/extension.ts`)**: Enforced a strict per-panel cryptographic `nonce` CSP (`default-src 'none'`, locked `frame-src`/`connect-src`) and replaced inline event handlers with `addEventListener`.
+- **Tool, Error & MCP Payload Storage Bounding (`src/lib/trace-store.ts`)**: Applied `storePayloads` redaction and `maxPayloadChars` truncation to `tool_input`, `tool_output`, `decision_reason`, `error_message`, `mcp.params`, and `mcp.result`, and capped `agentColorMap` at `1,000` entries to prevent unbounded `.data/sessions.json` growth.
+
+### Changed
+- **2027 Model Horizon & Clean ASCII Punctuation**: Marked `gemini-4-argon` as retired post-Dec 15, 2026 in `MODEL_PRICING` notes and standardized clean ASCII punctuation across source, UI placeholders, and Python/Node SDK comments.
+
 ## [1.4.2] - 2026-12-21
 
 ### Security
@@ -30,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **December 2026 Frontier Model Horizon**: Updated `MODEL_PRICING`, Python and Node SDKs, deterministic demo sessions, and CI test suite.
 
+[1.4.3]: https://github.com/ModernOps888/agentlens/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/ModernOps888/agentlens/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/ModernOps888/agentlens/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/ModernOps888/agentlens/compare/v1.3.0...v1.4.0

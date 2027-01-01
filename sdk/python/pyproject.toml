@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "modernops-agentlens"
-version = "1.4.2"
+version = "1.4.3"
 description = "AgentLens Python SDK for tracing AI agents and framework adapters."
 requires-python = ">=3.9"
 license = { text = "MIT" }

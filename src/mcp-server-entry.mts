@@ -1,5 +1,5 @@
 /**
- * AgentLens MCP Server — Expose trace data to IDE agents.
+ * AgentLens MCP Server - Expose trace data to IDE agents.
  *
  * This module implements a minimal MCP server (stdio transport) that allows
  * IDE agents (Antigravity, Claude Code, Cursor, Windsurf) to query AgentLens
@@ -24,7 +24,7 @@
  *      - "How much did today's agents cost?"
  *      - "Find all tool calls that used file_read"
  *
- * The MCP server talks to AgentLens via its REST API — it does NOT
+ * The MCP server talks to AgentLens via its REST API - it does NOT
  * require any shared state or direct imports.
  */
 
@@ -38,7 +38,7 @@ const AGENTLENS_API_KEY = process.env.AGENTLENS_API_KEY?.trim();
 // Updated June 2026: MCP protocol version updated
 const PROTOCOL_VERSION = '2025-11-25';
 const SERVER_NAME = 'agentlens';
-const SERVER_VERSION = '1.4.2';
+const SERVER_VERSION = '1.4.3';
 
 // ─── Tool Definitions ────────────────────────────────────────────────────
 

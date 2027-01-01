@@ -17,7 +17,7 @@ interface ShareTokenEntry {
   snapshot?: TraceSession;
 }
 
-/** Raw ingest payload from the SDK — loosely typed to accept any field */
+/** Raw ingest payload from the SDK - loosely typed to accept any field */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type RawStep = Record<string, any>;
 
@@ -35,7 +35,7 @@ const DATA_DIR = process.env.AGENTLENS_DATA_DIR
 const SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
 
 export interface StorageConfig {
-  /** Sampling rate: 0.0–1.0. 1.0 = capture everything, 0.1 = capture 10%.
+  /** Sampling rate: 0.0-1.0. 1.0 = capture everything, 0.1 = capture 10%.
    *  Anomalies and errors are ALWAYS captured regardless of sampling rate. */
   samplingRate: number;
 
@@ -279,7 +279,7 @@ class TraceStore {
     // If we already decided to drop this session, keep dropping
     if (this.sampledOutSessions.has(sessionId)) return false;
 
-    // New session — apply sampling rate
+    // New session - apply sampling rate
     if (this.config.samplingRate >= 1.0) return true;
     if (this.config.samplingRate <= 0) {
       this.sampledOutSessions.add(sessionId);
@@ -308,6 +308,57 @@ class TraceStore {
     return strText;
   }
 
+  /** Truncate an arbitrary tool/MCP result value while preserving compact structured objects */
+  private truncateValuePayload(val: unknown): unknown {
+    if (val == null || val === '') return val;
+    if (!this.config.storePayloads) {
+      this.stats.totalTruncatedPayloads++;
+      return undefined;
+    }
+    if (typeof val === 'string') {
+      return this.truncatePayload(val);
+    }
+    let serialized = '';
+    try {
+      serialized = JSON.stringify(val);
+    } catch {
+      return this.truncatePayload(String(val));
+    }
+    if (this.config.maxPayloadChars > 0 && serialized.length > this.config.maxPayloadChars) {
+      this.stats.totalTruncatedPayloads++;
+      return serialized.substring(0, this.config.maxPayloadChars) + `... [truncated at ${this.config.maxPayloadChars} chars]`;
+    }
+    return val;
+  }
+
+  /** Truncate a structured object payload (tool_input / mcp.params) while keeping Record<string, unknown> shape */
+  private truncateRecordPayload(val: unknown): Record<string, unknown> | undefined {
+    if (val == null) return undefined;
+    if (!this.config.storePayloads) {
+      this.stats.totalTruncatedPayloads++;
+      return undefined;
+    }
+    if (typeof val !== 'object' || Array.isArray(val)) {
+      const t = this.truncatePayload(val);
+      return t !== undefined ? { value: t } : undefined;
+    }
+    let serialized = '';
+    try {
+      serialized = JSON.stringify(val);
+    } catch {
+      return { _truncated: '[unserializable payload]' };
+    }
+    if (this.config.maxPayloadChars > 0 && serialized.length > this.config.maxPayloadChars) {
+      this.stats.totalTruncatedPayloads++;
+      return {
+        _truncated:
+          serialized.substring(0, this.config.maxPayloadChars) +
+          `... [truncated at ${this.config.maxPayloadChars} chars]`,
+      };
+    }
+    return val as Record<string, unknown>;
+  }
+
   /** Subscribe to real-time trace events */
   subscribe(listener: (event: string, data: unknown) => void) {
     this.listeners.add(listener);
@@ -320,6 +371,12 @@ class TraceStore {
 
   getAgentColor(agentName: string): string {
     if (!this.agentColorMap.has(agentName)) {
+      if (this.agentColorMap.size >= 1000) {
+        const oldestKey = this.agentColorMap.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.agentColorMap.delete(oldestKey);
+        }
+      }
       this.agentColorMap.set(agentName, AGENT_COLORS[this.colorIndex % AGENT_COLORS.length]);
       this.colorIndex++;
     }
@@ -428,11 +485,11 @@ class TraceStore {
       tokens: normalizedTokens,
       cost,
       tool_name: raw.tool_name,
-      tool_input: raw.tool_input,
-      tool_output: raw.tool_output,
+      tool_input: this.truncateRecordPayload(raw.tool_input),
+      tool_output: this.truncateValuePayload(raw.tool_output),
       spawned_agent: raw.spawned_agent,
-      decision_reason: raw.decision_reason,
-      error_message: raw.error_message,
+      decision_reason: this.truncatePayload(raw.decision_reason),
+      error_message: this.truncatePayload(raw.error_message),
       error_type: raw.error_type,
       anomalies: [],
       promptFingerprint,
@@ -443,8 +500,8 @@ class TraceStore {
       step.mcp = {
         server_name: raw.mcp_server,
         tool_name: raw.mcp_tool,
-        params: raw.mcp_params || {},
-        result: raw.mcp_result,
+        params: this.truncateRecordPayload(raw.mcp_params) || {},
+        result: this.truncateValuePayload(raw.mcp_result),
         duration_ms: Number(raw.duration_ms) || 0,
         valid: true,
       };
@@ -611,7 +668,7 @@ class TraceStore {
     return simhash >>> 0; // unsigned 32-bit
   }
 
-  /** FNV-1a hash — fast, well-distributed 32-bit hash for individual tokens */
+  /** FNV-1a hash - fast, well-distributed 32-bit hash for individual tokens */
   private fnv1a(str: string): number {
     let hash = 0x811c9dc5;
     for (let i = 0; i < str.length; i++) {
@@ -622,7 +679,7 @@ class TraceStore {
   }
 
   /** Compare two SimHash fingerprints via normalized Hamming distance.
-   *  Returns 0.0–1.0 where 1.0 = identical. */
+   *  Returns 0.0-1.0 where 1.0 = identical. */
   private simHashSimilarity(a: number, b: number): number {
     let xor = (a ^ b) >>> 0;
     let diffBits = 0;
@@ -654,7 +711,7 @@ class TraceStore {
     );
   }
 
-  /** Share a session — generates a cryptographic random token with 7-day TTL */
+  /** Share a session - generates a cryptographic random token with 7-day TTL */
   shareSession(sessionId: string, fallbackSession?: TraceSession): string | null {
     const live = this.sessions.get(sessionId);
     const target = live || (fallbackSession && fallbackSession.id === sessionId ? fallbackSession : undefined);
@@ -708,7 +765,7 @@ class TraceStore {
     this.flushToDisk();
   }
 
-  /** Clean up resources — call on server shutdown to prevent timer leaks. */
+  /** Clean up resources - call on server shutdown to prevent timer leaks. */
   destroy() {
     if (this.cleanupTimer) {
       clearInterval(this.cleanupTimer);
@@ -726,7 +783,7 @@ class TraceStore {
   private pruneSampledOutSessions() {
     // Keep the set bounded: if it exceeds 10K entries, clear it entirely.
     // This means a few previously-dropped sessions might get re-sampled,
-    // which is harmless — it only affects the first step of a resumed session.
+    // which is harmless - it only affects the first step of a resumed session.
     if (this.sampledOutSessions.size > 10_000) {
       this.sampledOutSessions.clear();
     }

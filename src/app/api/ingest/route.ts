@@ -1,6 +1,6 @@
 // ─── Trace Ingestion API ────────────────────────────────────────────────────
-// POST /api/ingest — Receives trace steps from the Python/JS SDK
-// POST /api/ingest?action=end — Marks a session as completed
+// POST /api/ingest - Receives trace steps from the Python/JS SDK
+// POST /api/ingest?action=end - Marks a session as completed
 
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';

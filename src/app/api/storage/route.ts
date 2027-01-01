@@ -1,6 +1,6 @@
 // ─── Storage Configuration API ──────────────────────────────────────────────
-// GET  /api/storage — View current config and stats
-// POST /api/storage — Update storage configuration (sampling, TTL, limits)
+// GET  /api/storage - View current config and stats
+// POST /api/storage - Update storage configuration (sampling, TTL, limits)
 
 import { NextResponse } from 'next/server';
 import { traceStore } from '@/lib/trace-store';

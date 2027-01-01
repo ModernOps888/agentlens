@@ -22,7 +22,7 @@ Usage:
     runner = Runner(agent=agent, app_name="my_app", session_service=...)
     traced_runner = TracedRunner(runner, lens)
 
-    # Run as normal — all steps are automatically traced
+    # Run as normal - all steps are automatically traced
     async for event in traced_runner.run_async(user_id="user1", session_id="s1", new_message=...):
         print(event)
 

@@ -1,6 +1,6 @@
 {
   "name": "@modernops888/agentlens-sdk",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "private": true,
   "description": "AgentLens SDK - Trace your AI agents with one line of code. Chrome DevTools for AI Agents.",
   "main": "dist/index.js",

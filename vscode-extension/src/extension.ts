@@ -5,6 +5,7 @@
  * Connects to the AgentLens server via SSE for real-time streaming.
  */
 
+import { randomBytes } from 'crypto';
 import * as vscode from 'vscode';
 
 let statusBarItem: vscode.StatusBarItem;
@@ -101,12 +102,16 @@ function openPanel(context: vscode.ExtensionContext, sessionsProvider?: Sessions
 
 function getWebviewContent(rawServerUrl: string): string {
   const serverUrl = sanitizeServerUrl(rawServerUrl);
+  const serverOrigin = new URL(serverUrl).origin;
   const safeHtmlUrl = escapeHtmlAttr(serverUrl);
+  const safeOrigin = escapeHtmlAttr(serverOrigin);
   const safeJsUrl = JSON.stringify(serverUrl);
+  const nonce = randomBytes(16).toString('base64');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${safeOrigin}; connect-src ${safeOrigin}; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AgentLens</title>
   <style>
@@ -189,11 +194,11 @@ function getWebviewContent(rawServerUrl: string): string {
     <span class="status connected" id="status">● Connected</span>
   </div>
   <div class="controls">
-    <button class="btn" onclick="openInBrowser()">Open Full UI ↗</button>
-    <button class="btn" onclick="refreshSessions()">Refresh Sessions</button>
+    <button class="btn" id="btn-open-browser" type="button">Open Full UI ↗</button>
+    <button class="btn" id="btn-refresh-sessions" type="button">Refresh Sessions</button>
   </div>
   <iframe id="agentlens-frame" src="${safeHtmlUrl}"></iframe>
-  <script>
+  <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const serverUrl = ${safeJsUrl};
 
@@ -204,6 +209,9 @@ function getWebviewContent(rawServerUrl: string): string {
     function refreshSessions() {
       document.getElementById('agentlens-frame').src = serverUrl + '?t=' + Date.now();
     }
+
+    document.getElementById('btn-open-browser')?.addEventListener('click', openInBrowser);
+    document.getElementById('btn-refresh-sessions')?.addEventListener('click', refreshSessions);
 
     // Listen for SSE events
     try {

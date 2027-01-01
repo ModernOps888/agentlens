@@ -5,7 +5,7 @@
 
 /* ─── CSS Variables ──────────────────────────────────────────────────────── */
 :root {
-  /* Base palette — deep space dark */
+  /* Base palette - deep space dark */
   --bg-root: #07080d;
   --bg-surface: #0d0f17;
   --bg-elevated: #131622;
@@ -22,7 +22,7 @@
   --text-tertiary: #5a6178;
   --text-inverse: #07080d;
 
-  /* Accent palette — vibrant neon spectrum */
+  /* Accent palette - vibrant neon spectrum */
   --accent-purple: #8b5cf6;
   --accent-purple-glow: rgba(139, 92, 246, 0.25);
   --accent-cyan: #06b6d4;

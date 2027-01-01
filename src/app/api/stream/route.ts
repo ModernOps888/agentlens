@@ -1,5 +1,5 @@
 // ─── Server-Sent Events (SSE) Stream ────────────────────────────────────────
-// GET /api/stream — Real-time trace streaming via SSE
+// GET /api/stream - Real-time trace streaming via SSE
 // Clients connect and receive live step/session events as they arrive.
 
 import { traceStore } from '@/lib/trace-store';

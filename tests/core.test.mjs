@@ -368,7 +368,7 @@ test('Anthropic cache_read_input_tokens billed at 0.1x and cache_creation_input_
 
 test('security and hygiene invariants across source, extension, config, and README', async () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '1.4.2');
+  assert.equal(pkg.version, '1.4.3');
   assert.equal(pkg.dependencies.next, '16.5.3');
   for (const deadDep of ['better-sqlite3', 'express', 'http-proxy', 'uuid', 'ws']) {
     assert.equal(pkg.dependencies[deadDep], undefined, `Unused dependency ${deadDep} still present`);
@@ -382,6 +382,8 @@ test('security and hygiene invariants across source, extension, config, and READ
 
   const extTs = readFileSync(join(ROOT, 'vscode-extension/src/extension.ts'), 'utf8');
   assert.ok(extTs.includes('sanitizeServerUrl'), 'extension.ts must validate serverUrl');
+  assert.ok(extTs.includes('Content-Security-Policy') && extTs.includes("script-src 'nonce-"), 'extension.ts webview must enforce nonce CSP');
+  assert.ok(!extTs.includes('onclick='), 'extension.ts webview must not use inline onclick handlers');
   assert.ok(!extTs.includes('isCapturing'), 'Dead isCapturing variable should be removed');
   assert.ok(!extTs.includes('TimelineTreeProvider'), 'Dead TimelineTreeProvider stub should be removed');
 
@@ -592,6 +594,44 @@ test('shareTokens cap evicts oldest tokens past 1000 and /api/storage clamps upp
       maxPayloadChars: 2000,
       ttlMs: 24 * 60 * 60 * 1000,
     });
+    traceStore.clear();
+
+    // Verify tool_output, tool_input, error_message, and MCP payloads obey maxPayloadChars and storePayloads: false
+    traceStore.configure({ maxPayloadChars: 120, storePayloads: true });
+    const boundedStep = traceStore.ingestStep({
+      session_id: 'payload-bound-1',
+      agent_name: 'ToolAgent',
+      step_type: 'mcp_invoke',
+      tool_name: 'read_file',
+      tool_input: { blob: 'A'.repeat(500) },
+      tool_output: 'B'.repeat(500),
+      error_message: 'E'.repeat(500),
+      mcp_server: 'fs',
+      mcp_tool: 'read_file',
+      mcp_params: { raw: 'C'.repeat(500) },
+      mcp_result: { huge: 'D'.repeat(500) },
+      duration_ms: 10,
+    });
+    assert.ok(typeof boundedStep.tool_output === 'string' && boundedStep.tool_output.length < 200);
+    assert.ok(boundedStep.tool_input && typeof boundedStep.tool_input._truncated === 'string');
+    assert.ok(boundedStep.error_message && boundedStep.error_message.length < 200);
+    assert.ok(boundedStep.mcp && typeof boundedStep.mcp.result === 'string' && boundedStep.mcp.result.length < 200);
+    assert.ok(boundedStep.mcp && typeof boundedStep.mcp.params._truncated === 'string');
+
+    traceStore.configure({ storePayloads: false });
+    const redactedStep = traceStore.ingestStep({
+      session_id: 'payload-bound-2',
+      agent_name: 'ToolAgent',
+      step_type: 'tool_call',
+      tool_name: 'exec',
+      tool_input: { secret: 'sensitive' },
+      tool_output: 'sensitive output',
+      duration_ms: 5,
+    });
+    assert.equal(redactedStep.tool_input, undefined);
+    assert.equal(redactedStep.tool_output, undefined);
+
+    traceStore.configure({ storePayloads: true, maxPayloadChars: 2000 });
     traceStore.clear();
     traceStore.destroy();
   } finally {
